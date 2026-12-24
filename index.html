@@ -2146,9 +2146,14 @@
       await dbUpdate(`tables/table_${tableId}`, { id: tableId, requestOpen: true, requestedAt: Date.now() });
     };
 
-    window.openTableSession = async function(tableId) {
+    window.openTableSession = async function(tableId, skipConfirm = false) {
+      if (!skipConfirm) {
+        const ok = await showConfirm(`ยืนยันเปิด โต๊ะ ${tableId} เพื่อเริ่มรับออเดอร์ใช่หรือไม่?`, 'ยืนยันเปิดโต๊ะ');
+        if (!ok) return;
+      }
       const token = `T${String(tableId).padStart(2, '0')}-${Math.floor(100 + Math.random() * 900)}`;
       await dbUpdate(`tables/table_${tableId}`, { id: tableId, status: 'open', requestOpen: false, sessionToken: token, openedAt: Date.now() });
+      showToast(`✅ เปิดโต๊ะ ${tableId} เรียบร้อยแล้ว`, 2000, 'success');
     };
 
     window.dismissTableRequest = async function(tableId) {
@@ -4314,7 +4319,7 @@
       if (target !== 'walkin') {
         tableId = parseInt(target, 10);
         const tObj = st.tables[`table_${tableId}`];
-        if (!tObj || tObj.status !== 'open') await window.openTableSession(tableId);
+        if (!tObj || tObj.status !== 'open') await window.openTableSession(tableId, true);
         sessionToken = (st.tables[`table_${tableId}`]?.sessionToken) || `T${tableId}`;
         customerLabel = `โต๊ะ ${tableId}`;
       }
@@ -4836,23 +4841,35 @@
       const tId = window.state.currentTable;
       const tableObj = window.state.tables[`table_${tId}`];
 
-      if (!tableObj) return `<div class="p-8 text-center text-slate-500">กำลังเชื่อมต่อข้อมูลโต๊ะ ${tId}...</div>`;
+      if (!tableObj) {
+        return `
+          <div class="min-h-[90vh] bg-[#FFFBF5] flex flex-col items-center justify-center p-8 text-center">
+            <img src="${APP_LOGO_SRC}" alt="โลโก้ร้าน" class="w-20 h-20 rounded-full object-cover border-2 border-red-200 shadow mb-3 animate-pulse bg-white" />
+            <div class="text-base font-bold text-slate-700">กำลังเชื่อมต่อข้อมูลโต๊ะ ${tId}...</div>
+          </div>
+        `;
+      }
 
       if (tableObj.status !== 'open') {
         return `
-          <div class="min-h-[90vh] flex items-center justify-center p-5">
-            <div class="bg-white rounded-3xl p-7 shadow-xl border border-slate-100 w-full max-w-md text-center">
-              <img src="${APP_LOGO_SRC}" alt="โลโก้แอป" class="w-20 h-20 rounded-full object-cover border-2 border-amber-300 shadow-sm mx-auto mb-3" />
-              <span class="inline-block px-4 py-1 rounded-full text-sm font-bold bg-red-100 text-red-700">โต๊ะ ${tId}</span>
-              <h1 class="text-xl font-bold mt-3">ยินดีต้อนรับครับ!</h1>
-              <p class="text-xs text-slate-500 mt-2 mb-5">โต๊ะนี้ยังไม่เปิดให้บริการ กรุณากดปุ่มด้านล่างเพื่อแจ้งพนักงานเปิดโต๊ะสั่งอาหารครับ</p>
+          <div class="min-h-[100vh] bg-gradient-to-b from-[#991B1B] via-[#B91C1C] to-[#FFFBF5] flex items-center justify-center p-5">
+            <div class="bg-white rounded-3xl p-7 shadow-2xl border-2 border-amber-200 w-full max-w-md text-center">
+              <img src="${APP_LOGO_SRC}" alt="นำชัย ก๋วยเตี๋ยวเรือ" class="w-28 h-28 rounded-full object-cover border-4 border-red-100 shadow-md mx-auto mb-3 bg-white" />
+              <div class="inline-block px-5 py-1.5 rounded-full text-base font-extrabold bg-red-600 text-white shadow-sm">
+                โต๊ะที่ ${tId}
+              </div>
+              <h1 class="text-2xl font-extrabold text-slate-900 mt-3">ยินดีต้อนรับครับ!</h1>
+              <p class="text-sm text-slate-600 mt-2 mb-6 leading-relaxed">
+                แตะปุ่มสีแดงด้านล่างเพื่อแจ้งพนักงานเปิดโต๊ะ<br>แล้วเลือกสั่งอาหารจากหน้าจอนี้ได้เลยครับ
+              </p>
               ${tableObj.requestOpen ? `
-                <div class="bg-amber-50 border-2 border-amber-500 text-amber-900 p-4 rounded-2xl text-xs font-bold">
-                  ⏳ ส่งคำขอเปิดโต๊ะ ${tId} แล้ว<br>กำลังรอพนักงานอนุมัติสักครู่ครับ...
+                <div class="bg-amber-50 border-2 border-amber-400 text-amber-900 p-5 rounded-2xl text-base font-bold leading-relaxed shadow-sm">
+                  ⏳ ส่งแจ้งพนักงานเปิดโต๊ะ ${tId} แล้ว<br>
+                  <span class="text-sm font-semibold text-amber-800">รอสักครู่นะครับ หน้าเมนูจะเปิดขึ้นเองอัตโนมัติ</span>
                 </div>
               ` : `
-                <button type="button" onclick="requestOpenTable(${tId})" class="w-full bg-red-600 text-white font-bold rounded-2xl py-4 text-sm shadow">
-                  🔔 กดขอเปิดโต๊ะ (แจ้งพนักงาน)
+                <button type="button" onclick="requestOpenTable(${tId})" class="w-full bg-gradient-to-r from-red-700 to-red-600 hover:from-red-800 hover:to-red-700 active:scale-[0.98] text-white font-extrabold rounded-2xl py-5 text-lg shadow-lg transition">
+                  🔔 แตะตรงนี้เพื่อขอเปิดโต๊ะ
                 </button>
               `}
             </div>
@@ -4875,111 +4892,140 @@
       const cartTotal = window.state.cart.reduce((s, c) => s + c.totalPrice, 0);
 
       return `
-        <div class="bg-gradient-to-br from-red-800 to-red-700 text-white p-4 rounded-b-3xl shadow-md">
-          <div class="flex justify-between items-center gap-3">
-            <div>
-              <div class="flex items-center gap-2.5"><img src="${APP_LOGO_SRC}" alt="โลโก้ร้าน" class="w-10 h-10 rounded-full object-cover border-2 border-white/80 shrink-0" /><h1 class="text-lg font-bold">ก๋วยเตี๋ยวเรือ & ต้มเลือดหมู</h1></div>
-              <p class="text-xs text-red-200 mt-0.5">รหัสโต๊ะ: ${escapeHtmlAttr(tableObj.sessionToken)}</p>
-            </div>
-            <div class="bg-white text-red-800 font-bold px-4 py-2 rounded-2xl text-center shadow">
-              <div class="text-[10px] leading-none">โต๊ะที่</div>
-              <div class="text-xl leading-tight">${tId}</div>
-            </div>
-          </div>
-          <div class="mt-3 bg-red-950/45 border border-red-200/25 rounded-xl px-3 py-2 text-xs text-amber-200 flex items-center gap-2">
-            <span>ℹ️</span>
-            <span>น้ำดื่ม กากหมู แคบหมู และผักสด บริการตัวเองหน้าร้านครับ</span>
-          </div>
-        </div>
-
-        <div class="flex gap-2 overflow-x-auto px-4 py-3 sticky top-0 bg-slate-50/95 z-20 no-scrollbar">
-          ${categories.map(cat => `
-            <button type="button" onclick="window.state.selectedCategory='${escapeHtmlAttr(cat)}'; render();" class="whitespace-nowrap px-4 py-2 rounded-full text-xs font-bold border ${window.state.selectedCategory === cat ? 'bg-red-600 text-white border-red-600 shadow-sm' : 'bg-white text-slate-600 border-slate-200'}">
-              ${cat}
-            </button>
-          `).join('')}
-        </div>
-
-        <div class="px-4 flex flex-col gap-3">
-          ${filteredMenu.map(item => {
-            const soldOutCore = getSoldOutIngredientsInItem(item);
-            const isItemReady = !!item.available && soldOutCore.length === 0;
-            const outLabel = !item.available ? 'หมดชั่วคราว' : `หมด: ${soldOutCore.join(', ')}`;
-            return `
-            <div ${isItemReady ? `onclick="openItemModal('${item.id}', false)"` : ''} class="bg-white p-3.5 rounded-2xl border ${isItemReady ? 'border-slate-100 cursor-pointer active:scale-[0.99]' : 'border-red-200 bg-red-50/40 opacity-60 cursor-not-allowed'} shadow-sm flex items-center justify-between gap-3">
-              <div class="flex items-center gap-3 flex-1">
-                <div class="w-12 h-12 rounded-2xl bg-amber-50 flex items-center justify-center text-2xl shrink-0">${item.emoji || '🍜'}</div>
-                <div>
-                  <div class="flex items-center gap-1.5 flex-wrap">
-                    <h3 class="font-bold text-sm ${isItemReady ? 'text-slate-900' : 'text-slate-500 line-through'}">${item.name}</h3>
-                    ${!isItemReady ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700">${outLabel}</span>` : ''}
-                  </div>
-                  <p class="text-xs text-slate-500 mt-0.5">${item.desc || ''}</p>
-                  <div class="${isItemReady ? 'text-red-600' : 'text-slate-400'} font-bold text-xs mt-1">
-                    ฿${item.basePrice}${item.isNoodle || item.isBloodSoup || item.isKrapao ? '+' : ''}
-                  </div>
+        <div class="min-h-screen bg-[#FFFBF5] pb-28">
+          <!-- หัวร้านโทนแดง-ทอง อบอุ่น อ่านง่าย -->
+          <div class="bg-gradient-to-br from-[#8B1A1A] via-[#B91C1C] to-[#991B1B] text-white px-4 pt-4 pb-5 rounded-b-3xl shadow-lg">
+            <div class="flex justify-between items-center gap-3">
+              <div class="flex items-center gap-3 min-w-0">
+                <img src="${APP_LOGO_SRC}" alt="นำชัย ก๋วยเตี๋ยวเรือ" class="w-14 h-14 rounded-full object-cover border-2 border-amber-300 shadow shrink-0 bg-white" />
+                <div class="min-w-0">
+                  <h1 class="text-lg font-extrabold leading-tight truncate">นำชัย ก๋วยเตี๋ยวเรือ</h1>
+                  <p class="text-xs text-amber-200 font-semibold mt-0.5">👆 แตะเมนูที่อยากทานเพื่อสั่งได้เลย</p>
                 </div>
               </div>
-              ${isItemReady ? `<button type="button" class="w-9 h-9 rounded-full bg-red-50 text-red-600 font-bold text-lg flex items-center justify-center shrink-0">+</button>` : `<span class="px-2.5 py-1 rounded-xl bg-red-100 text-red-700 font-bold text-[11px] shrink-0">ของหมด</span>`}
-            </div>
-            ${item.hasSmall && isItemReady ? `
-              <div onclick="openItemModal('${item.id}', false, true)" class="bg-amber-50/90 hover:bg-amber-100/80 px-3.5 py-2.5 rounded-2xl border border-amber-300 cursor-pointer active:scale-[0.99] shadow-sm flex items-center justify-between gap-3 -mt-1.5">
-                <div class="flex items-center gap-2.5 flex-1">
-                  <span class="px-2 py-0.5 rounded-lg bg-amber-500 text-white font-bold text-xs">19 บาท</span>
-                  <span class="font-bold text-xs text-slate-900">${item.name} (ชามเล็ก 19 บาท)</span>
-                </div>
-                <span class="text-xs font-bold text-amber-800 bg-white border border-amber-300 px-2.5 py-1 rounded-full shrink-0">+ เลือก 19 บ.</span>
+              <div class="bg-white text-red-800 font-extrabold px-4 py-2 rounded-2xl text-center shadow-md border-2 border-amber-300 shrink-0">
+                <div class="text-[11px] leading-none text-red-600">โต๊ะที่</div>
+                <div class="text-2xl leading-tight">${tId}</div>
               </div>
+            </div>
+
+            <div class="mt-3.5 bg-white/15 border border-amber-200/40 rounded-2xl px-3.5 py-2.5 text-[13px] text-amber-100 font-semibold flex items-center gap-2">
+              <span class="text-base shrink-0">🥤</span>
+              <span>น้ำดื่ม • กากหมู • แคบหมู • ผักสด บริการตัวเองหน้าร้านครับ</span>
+            </div>
+
+            ${myOrders.length > 0 ? `
+              <button type="button" onclick="const el = document.getElementById('customer-orders-box'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });" class="mt-2.5 w-full bg-amber-300 hover:bg-amber-200 text-slate-950 font-extrabold rounded-2xl px-4 py-2.5 text-sm flex justify-between items-center shadow">
+                <span>📋 สั่งไปแล้ว ${myOrders.length} รอบ (฿${totalBill.toLocaleString()})</span>
+                <span class="text-xs underline">ดูสถานะ ↓</span>
+              </button>
             ` : ''}
-          `;
-          }).join('')}
-        </div>
+          </div>
 
-        ${myOrders.length > 0 ? `
-          <div class="px-4 mt-5">
-            <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
-              <div class="flex justify-between items-center border-b border-slate-200 pb-2.5 mb-3">
-                <h3 class="font-bold text-sm">📋 รายการที่สั่งไปแล้ว</h3>
-                <span class="text-sm font-bold text-red-600">รวม ฿${totalBill}</span>
-              </div>
-              <div class="flex flex-col gap-2.5">
-                ${myOrders.map(ord => `
-                  <div class="bg-slate-50 p-3 rounded-xl border border-slate-100">
-                    <div class="flex justify-between items-center text-xs mb-1.5">
-                      <span class="font-bold">${ord.isAddon ? '🛍️ บริการตัวเองหน้าร้าน' : `คิว ${escapeHtmlAttr(ord.queue)}`}</span>
-                      <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${ord.status === 'pending' ? 'bg-amber-100 text-amber-800' : (ord.status === 'cooking' ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800')}">
-                        ${ord.status === 'pending' ? '⏳ รอครัวรับออเดอร์' : ord.status === 'cooking' ? '🔥 กำลังทำ' : '✅ เสิร์ฟแล้ว'}
-                      </span>
-                    </div>
-                    <div class="flex flex-col gap-1">
-                      ${(ord.items || []).map(it => `
-                        <div class="text-xs">
-                          <div class="flex justify-between">
-                            <span>• ${escapeHtmlAttr(it.name)} x${it.qty} ${it.takeaway ? '<span class="text-purple-700 font-bold">[กลับบ้าน]</span>' : ''} <span class="text-slate-400">(${escapeHtmlAttr(it.detail)})</span></span>
-                            <span class="font-semibold">฿${it.totalPrice}</span>
-                          </div>
-                          ${it.note ? `<div class="text-red-600 font-bold pl-2">📝 หมายเหตุ: ${escapeHtmlAttr(it.note)}</div>` : ''}
-                        </div>
-                      `).join('')}
+          <!-- แถบหมวดหมู่ใหญ่ อ่านง่าย -->
+          <div class="flex gap-2 overflow-x-auto px-4 py-3 sticky top-0 bg-[#FFFBF5]/95 backdrop-blur z-20 no-scrollbar border-b border-amber-100">
+            ${categories.map(cat => `
+              <button type="button" onclick="window.state.selectedCategory='${escapeHtmlAttr(cat)}'; render();" class="whitespace-nowrap px-4 py-2.5 rounded-full text-sm font-bold border-2 transition ${window.state.selectedCategory === cat ? 'bg-red-700 text-white border-red-700 shadow-sm' : 'bg-white text-slate-700 border-amber-200'}">
+                ${cat}
+              </button>
+            `).join('')}
+          </div>
+
+          <!-- รายการเมนู การ์ดใหญ่ ตัวอักษรชัด ปุ่ม + สั่ง เห็นชัดเจน -->
+          <div class="px-4 pt-3 flex flex-col gap-3.5">
+            ${filteredMenu.map(item => {
+              const soldOutCore = getSoldOutIngredientsInItem(item);
+              const isItemReady = !!item.available && soldOutCore.length === 0;
+              const outLabel = !item.available ? 'หมดชั่วคราว' : `หมด: ${soldOutCore.join(', ')}`;
+              const sp = getMenuSpecialPrice(item);
+              return `
+              <div class="flex flex-col">
+                <div ${isItemReady ? `onclick="openItemModal('${item.id}', false)"` : ''} class="bg-white p-4 rounded-2xl border-2 ${isItemReady ? 'border-amber-100 hover:border-red-300 cursor-pointer active:scale-[0.99] shadow-sm' : 'border-red-200 bg-red-50/50 opacity-65 cursor-not-allowed'} flex items-center justify-between gap-3 transition">
+                  <div class="flex items-center gap-3.5 flex-1 min-w-0">
+                    <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-50 to-orange-100 border border-amber-200 flex items-center justify-center text-3xl shrink-0 shadow-xs">${item.emoji || '🍜'}</div>
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        <h3 class="font-extrabold text-base leading-snug ${isItemReady ? 'text-slate-900' : 'text-slate-500 line-through'}">${item.name}</h3>
+                        ${!isItemReady ? `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-700">${outLabel}</span>` : ''}
+                      </div>
+                      ${item.desc ? `<p class="text-[13px] text-slate-600 mt-0.5 leading-snug">${item.desc}</p>` : ''}
+                      <div class="flex items-center gap-2 mt-1.5 flex-wrap">
+                        <span class="${isItemReady ? 'text-red-700' : 'text-slate-400'} font-extrabold text-base">
+                          ฿${item.basePrice}
+                        </span>
+                        ${sp !== null && isItemReady ? `<span class="text-xs font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-lg">พิเศษ ฿${sp}</span>` : ''}
+                      </div>
                     </div>
                   </div>
-                `).join('')}
+                  ${isItemReady ? `
+                    <button type="button" class="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm shadow-sm shrink-0">+ สั่ง</button>
+                  ` : `
+                    <span class="px-3 py-1.5 rounded-xl bg-red-100 text-red-700 font-bold text-xs shrink-0">หมด</span>
+                  `}
+                </div>
+                ${item.hasSmall && isItemReady ? `
+                  <button type="button" onclick="openItemModal('${item.id}', false, true)" class="mt-1.5 bg-gradient-to-r from-amber-50 to-amber-100/90 hover:from-amber-100 hover:to-amber-200/80 px-4 py-2.5 rounded-2xl border-2 border-amber-300 active:scale-[0.99] shadow-xs flex items-center justify-between gap-2 text-left transition">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <span class="px-2.5 py-0.5 rounded-lg bg-amber-500 text-white font-extrabold text-xs shrink-0">19 บาท</span>
+                      <span class="font-bold text-sm text-amber-950 truncate">${item.name} ชามเล็ก</span>
+                    </div>
+                    <span class="text-xs font-extrabold text-amber-900 bg-white border border-amber-400 px-3 py-1 rounded-full shrink-0">+ สั่ง 19 บ.</span>
+                  </button>
+                ` : ''}
+              </div>
+            `;
+            }).join('')}
+          </div>
+
+          <!-- สถานะรายการที่สั่งไปแล้ว -->
+          ${myOrders.length > 0 ? `
+            <div id="customer-orders-box" class="px-4 mt-6">
+              <div class="bg-white rounded-3xl p-4 border-2 border-amber-200 shadow-sm">
+                <div class="flex justify-between items-center border-b border-amber-100 pb-3 mb-3">
+                  <h3 class="font-extrabold text-base text-slate-900">📋 รายการที่สั่งไปแล้ว</h3>
+                  <span class="text-base font-extrabold text-red-700">รวม ฿${totalBill.toLocaleString()}</span>
+                </div>
+                <div class="flex flex-col gap-3">
+                  ${myOrders.map(ord => `
+                    <div class="bg-[#FFFBF5] p-3.5 rounded-2xl border border-amber-100">
+                      <div class="flex justify-between items-center text-sm mb-2 gap-2 flex-wrap">
+                        <span class="font-extrabold text-slate-900">${ord.isAddon ? '🛍️ หยิบเองหน้าร้าน' : `คิว ${escapeHtmlAttr(ord.queue)}`}</span>
+                        <span class="px-3 py-1 rounded-full text-xs font-extrabold ${ord.status === 'pending' ? 'bg-amber-100 text-amber-900' : (ord.status === 'cooking' ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800')}">
+                          ${ord.status === 'pending' ? '⏳ รอครัวทำ' : ord.status === 'cooking' ? '🔥 กำลังทำอยู่' : '✅ เสิร์ฟแล้ว'}
+                        </span>
+                      </div>
+                      <div class="flex flex-col gap-1.5">
+                        ${(ord.items || []).map(it => `
+                          <div class="text-sm">
+                            <div class="flex justify-between gap-2">
+                              <span class="font-semibold text-slate-800">• ${escapeHtmlAttr(it.name)} <b class="text-red-700">x${it.qty}</b> ${it.takeaway ? '<span class="text-purple-700 font-bold text-xs">[กลับบ้าน]</span>' : ''}</span>
+                              <span class="font-bold text-slate-900 shrink-0">฿${it.totalPrice}</span>
+                            </div>
+                            ${it.detail ? `<div class="text-xs text-slate-500 pl-3">${escapeHtmlAttr(it.detail)}</div>` : ''}
+                            ${it.note ? `<div class="text-xs text-red-700 font-bold pl-3 mt-0.5">📝 ${escapeHtmlAttr(it.note)}</div>` : ''}
+                          </div>
+                        `).join('')}
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
               </div>
             </div>
-          </div>
-        ` : ''}
+          ` : ''}
 
-        ${cartQty > 0 ? `
-          <div class="fixed bottom-5 left-4 right-4 max-w-2xl mx-auto z-40">
-            <button type="button" onclick="openCartModal()" class="w-full bg-red-600 hover:bg-red-700 text-white font-bold rounded-2xl px-5 py-3.5 text-sm flex justify-between items-center shadow-xl">
-              <div class="flex items-center gap-2">
-                <span class="bg-white text-red-600 w-7 h-7 rounded-full flex items-center justify-center font-bold">${cartQty}</span>
-                <span>ดูรายการที่เลือกไว้</span>
-              </div>
-              <span class="text-base">฿${cartTotal} →</span>
-            </button>
-          </div>
-        ` : ''}
+          <!-- ปุ่มตะกร้าใหญ่เด่น ชัดเจนสำหรับทุกคน -->
+          ${cartQty > 0 ? `
+            <div class="fixed bottom-4 left-4 right-4 max-w-2xl mx-auto z-40">
+              <button type="button" onclick="openCartModal()" class="w-full bg-gradient-to-r from-red-700 to-red-600 hover:from-red-800 hover:to-red-700 active:scale-[0.99] text-white font-extrabold rounded-2xl px-5 py-4 text-base flex justify-between items-center shadow-2xl border-2 border-amber-300/70 transition">
+                <div class="flex items-center gap-2.5">
+                  <span class="bg-amber-300 text-slate-950 min-w-[32px] h-8 px-2 rounded-full flex items-center justify-center font-extrabold text-sm shadow-xs">${cartQty}</span>
+                  <span>🛒 ดูตะกร้า & ส่งออเดอร์</span>
+                </div>
+                <span class="text-lg">฿${cartTotal.toLocaleString()} →</span>
+              </button>
+            </div>
+          ` : ''}
+        </div>
       `;
     }
 
