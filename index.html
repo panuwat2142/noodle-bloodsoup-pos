@@ -3259,19 +3259,36 @@
       const input = document.getElementById('new-cat-input');
       const name = (input ? input.value : '').trim();
       if (!name) return;
-      if (window.state.categories.includes(name)) return showMessage('มีหมวดหมู่นี้อยู่แล้ว');
+      const cleanIn = stripEmojiPrefix(name) || name;
+      if (window.state.categories.some(c => (stripEmojiPrefix(c) || c) === cleanIn)) {
+        return showMessage(`มีหมวดหมู่ "${name}" อยู่ในระบบแล้ว`);
+      }
       const updated = [...window.state.categories, name];
       await dbSet('categories', updated);
       input.value = '';
+    };
+
+    window.moveCategoryItem = async function(catName, delta) {
+      const list = [...(window.state.categories || [])];
+      const idx = list.indexOf(catName);
+      const next = idx + delta;
+      if (idx < 0 || next < 0 || next >= list.length) return;
+      [list[idx], list[next]] = [list[next], list[idx]];
+      await dbSet('categories', list);
     };
 
     window.renameCategoryItem = async function(oldName) {
       const newName = await showPrompt(`แก้ไขชื่อหมวดหมู่ "${oldName}" เป็น:`, oldName, 'แก้ไขหมวดหมู่');
       if (!newName || !newName.trim() || newName.trim() === oldName) return;
       const cleanNew = newName.trim();
+      const normNew = stripEmojiPrefix(cleanNew) || cleanNew;
+      const normOld = stripEmojiPrefix(oldName) || oldName;
+      if (normNew !== normOld && window.state.categories.some(c => (stripEmojiPrefix(c) || c) === normNew)) {
+        return showMessage(`มีหมวดหมู่ "${cleanNew}" อยู่ในระบบแล้ว กรุณาใช้ชื่ออื่น`);
+      }
       const updatedCats = window.state.categories.map(c => c === oldName ? cleanNew : c);
       await dbSet('categories', updatedCats);
-      const cleanOld = stripEmojiPrefix(oldName) || oldName;
+      const cleanOld = normOld;
       for (const m of window.state.menuItems) {
         if ((stripEmojiPrefix(m.category) || m.category) === cleanOld) await dbUpdate(`menuItems/${m.id}`, { category: cleanNew });
       }
@@ -3315,8 +3332,11 @@
         : [];
 
       const initSpecialPrice = getMenuSpecialPrice(m);
+      const initMenuType = m.isNoodle ? 'noodle' : (m.isBloodSoup ? 'bloodSoup' : (m.isKrapao ? 'krapao' : 'fixed'));
       editingMenuObj = {
         ...m,
+        menuType: initMenuType,
+        emoji: m.emoji || (m.staffOnly ? '🥤' : (m.isBloodSoup ? '🍲' : (m.isKrapao ? '🍛' : '🍜'))),
         category: matchedCatValue || (selectOptions[0] || ''),
         defaultToppings: currentConfigured,
         allowedNoodles: currentAllowedNoodles,
@@ -3326,6 +3346,27 @@
 
       renderEditMenuModalBody(selectOptions, toppingsList);
       showModalById('edit-menu-modal');
+    };
+
+    window.setEditMenuType = function(nextType) {
+      if (!editingMenuObj) return;
+      editingMenuObj.menuType = nextType;
+      editingMenuObj.isNoodle = nextType === 'noodle';
+      editingMenuObj.isBloodSoup = nextType === 'bloodSoup';
+      editingMenuObj.isKrapao = nextType === 'krapao';
+      editingMenuObj.isFixedPrice = nextType === 'fixed' && !editingMenuObj.hasSpecial;
+      if (nextType === 'noodle' && (!Array.isArray(editingMenuObj.allowedNoodles) || editingMenuObj.allowedNoodles.length === 0)) {
+        editingMenuObj.allowedNoodles = normalizeNoodlesList(window.state.noodles).map(n => n.name);
+      }
+      const selectOptions = getMenuCategoryOptions(editingMenuObj.category);
+      renderEditMenuModalBody(selectOptions, normalizeToppingsList(window.state.toppings));
+    };
+
+    window.setEditMenuEmoji = function(em) {
+      if (!editingMenuObj) return;
+      editingMenuObj.emoji = em;
+      const selectOptions = getMenuCategoryOptions(editingMenuObj.category);
+      renderEditMenuModalBody(selectOptions, normalizeToppingsList(window.state.toppings));
     };
 
     window.toggleEditMenuSpecial = function(checked) {
@@ -3389,11 +3430,20 @@
       const isNoodleMenu = !!editingMenuObj.isNoodle;
       const allStoreNoodles = isNoodleMenu ? normalizeNoodlesList(window.state.noodles) : [];
       const activeAllowedNoodles = Array.isArray(editingMenuObj.allowedNoodles) ? editingMenuObj.allowedNoodles : [];
+      const emojiChoices = ['🍜', '🍲', '🍛', '🥢', '🌶️', '🔥', '🍚', '🥤', '🥓', '🥟', '🧊'];
 
       document.getElementById('edit-menu-body').innerHTML = `
         <div>
           <label class="block text-xs font-bold mb-1">ชื่อเมนู</label>
           <input type="text" oninput="editingMenuObj.name = this.value" value="${escapeHtmlAttr(editingMenuObj.name)}" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold mb-1">ไอคอนเมนู</label>
+          <div class="flex flex-wrap gap-1.5">
+            ${emojiChoices.map(em => `
+              <button type="button" onclick="setEditMenuEmoji('${em}')" class="w-8 h-8 rounded-lg border text-base flex items-center justify-center ${editingMenuObj.emoji === em ? 'bg-red-50 border-red-500 ring-2 ring-red-200' : 'bg-white border-slate-200'}">${em}</button>
+            `).join('')}
+          </div>
         </div>
         <div class="grid grid-cols-2 gap-2">
           <div>
@@ -3406,31 +3456,37 @@
             </select>
           </div>
           <div>
-            <label class="block text-xs font-bold mb-1">ราคาพื้นฐาน (บาท)</label>
+            <label class="block text-xs font-bold mb-1">ราคาธรรมดา (บาท)</label>
             <input type="number" oninput="editingMenuObj.basePrice = parseInt(this.value, 10) || 0" value="${editingMenuObj.basePrice}" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs" />
           </div>
         </div>
-        <div class="flex items-center justify-between bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
-          <div>
-            <div class="text-xs font-bold text-amber-900">🍜 เปิดตัวเลือกชามเล็ก 19 บาท (เฉพาะทานที่ร้าน)</div>
-            <div class="text-[11px] text-amber-700">แสดงปุ่มเลือก 19 บาทบนหน้าเมนูลูกค้าและในตัวเลือกขนาด</div>
-          </div>
-          <input type="checkbox" onchange="editingMenuObj.hasSmall = this.checked;" ${editingMenuObj.hasSmall ? 'checked' : ''} class="w-4 h-4 accent-amber-600" />
+        <div>
+          <label class="block text-xs font-bold mb-1">ประเภทเมนู</label>
+          <select onchange="setEditMenuType(this.value)" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs bg-white">
+            <option value="fixed" ${editingMenuObj.menuType === 'fixed' ? 'selected' : ''}>เมนูทั่วไป</option>
+            <option value="noodle" ${editingMenuObj.menuType === 'noodle' ? 'selected' : ''}>ก๋วยเตี๋ยว (เลือกเส้น + เครื่องได้)</option>
+            <option value="bloodSoup" ${editingMenuObj.menuType === 'bloodSoup' ? 'selected' : ''}>ต้มเลือดหมู (เลือกเครื่องในได้)</option>
+            <option value="krapao" ${editingMenuObj.menuType === 'krapao' ? 'selected' : ''}>เมนูข้าว / กะเพรา (เลือกเนื้อสัตว์ + ไข่ดาว)</option>
+          </select>
         </div>
-        <div class="bg-red-50/70 border border-red-200 rounded-xl px-3 py-2 flex flex-col gap-2">
-          <div class="flex items-center justify-between gap-2">
-            <div>
-              <div class="text-xs font-bold text-red-900">⭐ เปิดตัวเลือกขนาด "ธรรมดา / พิเศษ"</div>
-              <div class="text-[11px] text-red-700">ให้ลูกค้าและพนักงานเลือกธรรมดาหรือพิเศษพร้อมกำหนดราคาพิเศษได้</div>
-            </div>
-            <input type="checkbox" onchange="toggleEditMenuSpecial(this.checked);" ${editingMenuObj.hasSpecial ? 'checked' : ''} class="w-4 h-4 accent-red-600" />
+        <div class="flex flex-col gap-1.5">
+          <div class="flex items-center justify-between gap-2 bg-red-50/70 border border-red-200 rounded-xl px-3 py-2">
+            <label class="flex items-center gap-2 text-xs font-bold text-red-900 cursor-pointer">
+              <input type="checkbox" onchange="toggleEditMenuSpecial(this.checked);" ${editingMenuObj.hasSpecial ? 'checked' : ''} class="w-4 h-4 accent-red-600" />
+              <span>⭐ มีขนาดพิเศษ</span>
+            </label>
+            ${editingMenuObj.hasSpecial ? `
+              <div class="flex items-center gap-1.5">
+                <span class="text-[11px] font-bold text-red-800">ราคา</span>
+                <input type="number" min="1" oninput="editingMenuObj.specialPrice = parseInt(this.value, 10) || 0" value="${editingMenuObj.specialPrice || ((Number(editingMenuObj.basePrice) || 40) + 10)}" class="w-20 border border-red-300 bg-white rounded-lg px-2 py-1 text-xs font-bold text-right" />
+                <span class="text-[11px] font-bold text-red-800">บ.</span>
+              </div>
+            ` : `<span class="text-[11px] text-slate-400">ขายราคาเดียว</span>`}
           </div>
-          ${editingMenuObj.hasSpecial ? `
-            <div class="flex items-center gap-2">
-              <label class="text-xs font-bold text-red-900 shrink-0">ราคาพิเศษ (บาท):</label>
-              <input type="number" min="1" oninput="editingMenuObj.specialPrice = parseInt(this.value, 10) || 0" value="${editingMenuObj.specialPrice || ((Number(editingMenuObj.basePrice) || 40) + 10)}" class="w-28 border border-red-300 bg-white rounded-lg px-2.5 py-1 text-xs font-bold text-right" />
-            </div>
-          ` : ''}
+          <label class="flex items-center justify-between bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 cursor-pointer">
+            <span class="text-xs font-bold text-amber-900">🍜 เปิดชามเล็ก 19 บาท (เฉพาะทานที่ร้าน)</span>
+            <input type="checkbox" onchange="editingMenuObj.hasSmall = this.checked;" ${editingMenuObj.hasSmall ? 'checked' : ''} class="w-4 h-4 accent-amber-600" />
+          </label>
         </div>
         <div>
           <label class="block text-xs font-bold mb-1">คำอธิบายเมนู</label>
@@ -3490,28 +3546,31 @@
       const m = editingMenuObj;
       if (!m || !m.name.trim()) return showMessage('กรุณากรอกชื่อเมนู');
       const cleanCat = stripEmojiPrefix(m.category);
+      const mt = m.menuType || (m.isNoodle ? 'noodle' : (m.isBloodSoup ? 'bloodSoup' : (m.isKrapao ? 'krapao' : 'fixed')));
       const updatePayload = {
         name: m.name.trim(),
+        emoji: m.emoji || '🍜',
         category: cleanCat || m.category,
         basePrice: Number(m.basePrice) || 0,
         hasSmall: !!m.hasSmall,
         hasSpecial: !!m.hasSpecial,
         specialPrice: m.hasSpecial ? (Number(m.specialPrice) > 0 ? Number(m.specialPrice) : ((Number(m.basePrice) || 40) + 10)) : null,
+        isNoodle: mt === 'noodle',
+        isBloodSoup: mt === 'bloodSoup',
+        isKrapao: mt === 'krapao',
+        isFixedPrice: mt === 'fixed' && !m.hasSpecial,
         desc: (m.desc || '').trim(),
         staffOnly: !!m.staffOnly
       };
-      if (!m.isNoodle && !m.isBloodSoup && !m.isKrapao) {
-        updatePayload.isFixedPrice = !m.hasSpecial;
-      }
       const savedTops = Array.isArray(m.defaultToppings) ? [...m.defaultToppings] : [];
-      if (m.isNoodle || m.isBloodSoup || m.isKrapao || m.hasSelectableToppings || m.defaultToppingsConfigured || savedTops.length > 0) {
+      if (updatePayload.isNoodle || updatePayload.isBloodSoup || updatePayload.isKrapao || m.hasSelectableToppings || m.defaultToppingsConfigured || savedTops.length > 0) {
         updatePayload.defaultToppings = savedTops;
         updatePayload.defaultToppingsConfigured = true;
-        if (!m.isNoodle && !m.isBloodSoup && !m.isKrapao) {
+        if (!updatePayload.isNoodle && !updatePayload.isBloodSoup && !updatePayload.isKrapao) {
           updatePayload.hasSelectableToppings = savedTops.length > 0;
         }
       }
-      if (m.isNoodle) {
+      if (updatePayload.isNoodle) {
         updatePayload.allowedNoodles = Array.isArray(m.allowedNoodles) ? [...m.allowedNoodles] : [];
         updatePayload.allowedNoodlesConfigured = true;
       }
@@ -6134,17 +6193,16 @@
       const form = e.target;
       const name = String(form.noodleName.value || '').trim();
       const priceStr = String(form.noodlePrice.value || '').trim();
-      const isMama = form.isMama.checked;
       if (!name) return showMessage('กรุณากรอกชื่อเส้นใหม่');
 
       const list = normalizeNoodlesList(window.state.noodles);
       if (list.some(n => n.name === name)) return showMessage(`มีเส้น "${name}" อยู่ในระบบแล้ว`);
 
-      const extraNum = priceStr !== '' ? Math.max(0, Number(priceStr) || 0) : (isMama ? 5 : 0);
-      list.push({ id: 'n_' + Date.now(), name, extraPrice: extraNum, priceOverride: null, isMama: isMama || extraNum > 0, available: true });
+      const extraNum = priceStr !== '' ? Math.max(0, Number(priceStr) || 0) : 0;
+      list.push({ id: 'n_' + Date.now(), name, extraPrice: extraNum, priceOverride: null, isMama: extraNum > 0, available: true });
       await dbSet('noodles', list);
       form.reset();
-      await showMessage(`เพิ่มเส้น "${name}" เรียบร้อยแล้ว`);
+      showToast(`✅ เพิ่มเส้น "${name}" เรียบร้อยแล้ว`, 2200, 'success');
     };
 
     let editingNoodleObj = null;
@@ -6156,6 +6214,7 @@
       if (!cur) return;
       editingNoodleObj = {
         ...cur,
+        oldName: cur.name,
         priceInput: Number(cur.extraPrice) > 0 ? String(cur.extraPrice) : ''
       };
       document.getElementById('edit-staff-title').textContent = `🍜 แก้ไขเส้น "${cur.name}"`;
@@ -6183,12 +6242,15 @@
       if (!cleanName) return showMessage('ชื่อเส้นห้ามว่าง');
       const pVal = parseInt(String(editingNoodleObj.priceInput || '').trim(), 10);
       const extraVal = (!Number.isNaN(pVal) && pVal > 0) ? pVal : 0;
-      const oldName = editingNoodleObj.name;
+      const oldName = editingNoodleObj.oldName;
 
       const list = normalizeNoodlesList(window.state.noodles);
+      if (list.some(n => n.id !== editingNoodleObj.id && n.name === cleanName)) {
+        return showMessage(`มีเส้น "${cleanName}" อยู่ในระบบแล้ว`);
+      }
       const idx = list.findIndex(n => n.id === editingNoodleObj.id);
       if (idx > -1) {
-        list[idx] = { ...list[idx], name: cleanName, extraPrice: extraVal, priceOverride: null, isMama: extraVal > 0 || !!list[idx].isMama };
+        list[idx] = { ...list[idx], name: cleanName, extraPrice: extraVal, priceOverride: null, isMama: extraVal > 0 };
         await dbSet('noodles', list);
       }
 
@@ -6214,6 +6276,14 @@
       const ok = await showConfirm(`ลบเส้น "${target.name}" ออกจากรายการใช่หรือไม่?`, 'ลบเส้น');
       if (!ok) return;
       await dbSet('noodles', list.filter(n => n.id !== noodleId));
+      for (const mi of window.state.menuItems) {
+        if (Array.isArray(mi.allowedNoodles) && mi.allowedNoodles.includes(target.name)) {
+          await dbUpdate(`menuItems/${mi.id}`, {
+            allowedNoodles: mi.allowedNoodles.filter(n => n !== target.name),
+            allowedNoodlesConfigured: true
+          });
+        }
+      }
     };
 
     window.toggleNoodleItemAvailable = async function(noodleId) {
@@ -6423,17 +6493,22 @@
 
           <!-- 3. จัดการหมวดหมู่เมนู -->
           <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col gap-2.5">
-            <h3 class="font-bold text-sm">📂 จัดการหมวดหมู่เมนู</h3>
+            <h3 class="font-bold text-sm">📂 จัดการหมวดหมู่เมนู (จัดลำดับ / แก้ไข / ลบ)</h3>
             <div class="flex flex-col gap-1.5">
-              ${normalizeCategories(window.state.categories).map(cat => `
-                <div class="flex justify-between items-center px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs">
-                  <span class="font-semibold">${cat}</span>
-                  <div class="flex gap-1.5">
-                    <button type="button" onclick="renameCategoryItem('${escapeHtmlAttr(cat)}')" class="bg-blue-100 text-blue-800 font-bold rounded-lg px-2.5 py-1 text-[11px]">แก้ไขชื่อ</button>
-                    <button type="button" onclick="deleteCategoryItem('${escapeHtmlAttr(cat)}')" class="bg-red-100 text-red-700 font-bold rounded-lg px-2.5 py-1 text-[11px]">ลบ</button>
+              ${(() => {
+                const catsNorm = normalizeCategories(window.state.categories);
+                return catsNorm.map((cat, idx) => `
+                  <div class="flex justify-between items-center px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs gap-2">
+                    <span class="font-semibold flex-1 min-w-0 truncate">${cat}</span>
+                    <div class="flex gap-1 shrink-0">
+                      <button type="button" onclick="moveCategoryItem('${escapeHtmlAttr(cat)}', -1)" ${idx === 0 ? 'disabled' : ''} class="bg-white border border-slate-300 text-slate-700 font-bold rounded-lg px-2 py-1 text-[11px] ${idx === 0 ? 'opacity-40' : ''}">↑</button>
+                      <button type="button" onclick="moveCategoryItem('${escapeHtmlAttr(cat)}', 1)" ${idx === catsNorm.length - 1 ? 'disabled' : ''} class="bg-white border border-slate-300 text-slate-700 font-bold rounded-lg px-2 py-1 text-[11px] ${idx === catsNorm.length - 1 ? 'opacity-40' : ''}">↓</button>
+                      <button type="button" onclick="renameCategoryItem('${escapeHtmlAttr(cat)}')" class="bg-blue-100 text-blue-800 font-bold rounded-lg px-2.5 py-1 text-[11px]">แก้ไข</button>
+                      <button type="button" onclick="deleteCategoryItem('${escapeHtmlAttr(cat)}')" class="bg-red-100 text-red-700 font-bold rounded-lg px-2.5 py-1 text-[11px]">ลบ</button>
+                    </div>
                   </div>
-                </div>
-              `).join('')}
+                `).join('');
+              })()}
             </div>
             <div class="flex gap-2">
               <input id="new-cat-input" type="text" placeholder="พิมพ์ชื่อหมวดหมู่ใหม่..." class="flex-1 border border-slate-300 rounded-xl px-3 py-2 text-xs" />
@@ -6443,27 +6518,49 @@
 
           <!-- 4. จัดการรายการเมนู & แก้ไขราคา -->
           <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col gap-2.5">
-            <h3 class="font-bold text-sm">🍜 รายการเมนูในร้าน (แก้ไขชื่อ / ราคา / หมวดหมู่ได้)</h3>
-            <div class="flex flex-col gap-1.5">
-              ${window.state.menuItems.map(m => `
-                <div class="flex justify-between items-center p-2.5 bg-slate-50 rounded-xl border border-slate-200 text-xs gap-2">
-                  <div class="flex-1">
-                    <div class="font-bold">
-                      ${m.name} <span class="text-red-600">฿${m.basePrice}</span>
-                      ${m.staffOnly ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">เฉพาะพนักงาน</span>' : ''}
-                    </div>
-                    <div class="text-slate-500 text-[11px]">หมวด: ${m.category}</div>
-                  </div>
-                  <div class="flex gap-1 shrink-0">
-                    <button type="button" onclick="openEditMenuModal('${m.id}')" class="bg-blue-100 text-blue-800 font-bold rounded-lg px-2 py-1 text-[11px]">แก้ไข</button>
-                    <button type="button" onclick="toggleMenuAvailability('${m.id}', ${m.available})" class="${m.available ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'} font-bold rounded-lg px-2 py-1 text-[11px]">
-                      ${m.available ? 'เปิด' : 'หมด'}
+            <h3 class="font-bold text-sm">🍜 รายการเมนูในร้าน (${window.state.menuItems.length} เมนู)</h3>
+            ${(() => {
+              const cmsCatFilter = window.state.cmsMenuCatFilter || 'ทั้งหมด';
+              const cmsCats = ['ทั้งหมด', ...new Set(window.state.menuItems.map(m => stripEmojiPrefix(m.category) || m.category).filter(Boolean))];
+              const shownMenus = cmsCatFilter === 'ทั้งหมด'
+                ? window.state.menuItems
+                : window.state.menuItems.filter(m => (stripEmojiPrefix(m.category) || m.category) === cmsCatFilter);
+              return `
+                <div class="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                  ${cmsCats.map(c => `
+                    <button type="button" onclick="window.state.cmsMenuCatFilter='${escapeHtmlAttr(c)}'; render();" class="whitespace-nowrap px-3 py-1 rounded-full text-[11px] font-bold border ${cmsCatFilter === c ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'}">
+                      ${c}
                     </button>
-                    <button type="button" onclick="deleteMenuItem('${m.id}')" class="bg-slate-200 text-slate-700 font-bold rounded-lg px-2 py-1 text-[11px]">ลบ</button>
-                  </div>
+                  `).join('')}
                 </div>
-              `).join('')}
-            </div>
+                <div class="flex flex-col gap-1.5">
+                  ${shownMenus.map(m => {
+                    const sp = getMenuSpecialPrice(m);
+                    return `
+                      <div class="flex justify-between items-center p-2.5 bg-slate-50 rounded-xl border border-slate-200 text-xs gap-2">
+                        <div class="flex-1 min-w-0">
+                          <div class="font-bold flex items-center gap-1 flex-wrap">
+                            <span>${m.emoji || '🍜'} ${m.name}</span>
+                            <span class="text-red-600">฿${m.basePrice}</span>
+                            ${sp !== null ? `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700">พิเศษ ฿${sp}</span>` : ''}
+                            ${m.hasSmall ? `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">เล็ก ฿19</span>` : ''}
+                            ${m.staffOnly ? '<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">เฉพาะพนักงาน</span>' : ''}
+                          </div>
+                          <div class="text-slate-500 text-[11px]">หมวด: ${m.category}</div>
+                        </div>
+                        <div class="flex gap-1 shrink-0">
+                          <button type="button" onclick="openEditMenuModal('${m.id}')" class="bg-blue-100 text-blue-800 font-bold rounded-lg px-2 py-1 text-[11px]">แก้ไข</button>
+                          <button type="button" onclick="toggleMenuAvailability('${m.id}', ${m.available})" class="${m.available ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'} font-bold rounded-lg px-2 py-1 text-[11px]">
+                            ${m.available ? 'เปิด' : 'หมด'}
+                          </button>
+                          <button type="button" onclick="deleteMenuItem('${m.id}')" class="bg-slate-200 text-slate-700 font-bold rounded-lg px-2 py-1 text-[11px]">ลบ</button>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              `;
+            })()}
 
             <form onsubmit="addNewMenuItem(event)" class="pt-2.5 border-t border-slate-200 flex flex-col gap-2">
               <div class="font-bold text-xs">+ เพิ่มเมนูใหม่</div>
@@ -6523,12 +6620,8 @@
               <div class="font-bold text-xs">+ เพิ่มเส้นใหม่</div>
               <div class="grid grid-cols-2 gap-2">
                 <input name="noodleName" required placeholder="ชื่อเส้นใหม่ เช่น วุ้นเส้น, บะหมี่หยก" class="border border-slate-300 rounded-xl px-3 py-2 text-xs" />
-                <input name="noodlePrice" type="number" min="0" placeholder="บวกเพิ่ม (บาท - เช่น 5, ว่าง=0)" class="border border-slate-300 rounded-xl px-3 py-2 text-xs" />
+                <input name="noodlePrice" type="number" min="0" placeholder="บวกเพิ่ม (บาท - ว่าง/0 = ฟรี)" class="border border-slate-300 rounded-xl px-3 py-2 text-xs" />
               </div>
-              <label class="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
-                <input type="checkbox" name="isMama" class="w-4 h-4" />
-                <span>คิดราคาบวกเพิ่มจากราคาปกติของชาม</span>
-              </label>
               <button type="submit" class="w-full bg-slate-900 text-white font-bold rounded-xl py-2.5 text-xs">+ เพิ่มเส้นใหม่</button>
             </form>
 
