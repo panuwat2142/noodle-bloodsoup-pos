@@ -1,0 +1,128 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "settings": {
+      ".read": "auth != null",
+      ".write": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || (root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' && root.child('staffAccounts').child(auth.uid).child('active').val() == true))"
+    },
+
+    "categories": {
+      ".read": "auth != null",
+      ".write": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || (root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' && root.child('staffAccounts').child(auth.uid).child('active').val() == true))"
+    },
+
+    "noodles": {
+      ".read": "auth != null",
+      ".write": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || (root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' && root.child('staffAccounts').child(auth.uid).child('active').val() == true))"
+    },
+
+    "toppings": {
+      ".read": "auth != null",
+      ".write": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || (root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' && root.child('staffAccounts').child(auth.uid).child('active').val() == true))"
+    },
+
+    "menuItems": {
+      ".read": "auth != null",
+      ".write": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || (root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' && root.child('staffAccounts').child(auth.uid).child('active').val() == true))",
+      "$menuId": {
+        "available": {
+          ".write": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || ((root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' || root.child('staffAccounts').child(auth.uid).child('role').val() == 'staff') && root.child('staffAccounts').child(auth.uid).child('active').val() == true))",
+          ".validate": "newData.isBoolean()"
+        }
+      }
+    },
+
+    "unavailableIngredients": {
+      ".read": "auth != null",
+      ".write": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || ((root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' || root.child('staffAccounts').child(auth.uid).child('role').val() == 'staff') && root.child('staffAccounts').child(auth.uid).child('active').val() == true))"
+    },
+
+    "paymentQRs": {
+      ".read": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || ((root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' || root.child('staffAccounts').child(auth.uid).child('role').val() == 'staff') && root.child('staffAccounts').child(auth.uid).child('active').val() == true))",
+      ".write": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || (root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' && root.child('staffAccounts').child(auth.uid).child('active').val() == true))",
+      "$qrId": {
+        "rawData": {
+          ".write": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || ((root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' || root.child('staffAccounts').child(auth.uid).child('role').val() == 'staff') && root.child('staffAccounts').child(auth.uid).child('active').val() == true))",
+          ".validate": "newData.isString()"
+        }
+      }
+    },
+
+    "staffAccounts": {
+      ".read": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || (root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' && root.child('staffAccounts').child(auth.uid).child('active').val() == true))",
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || (root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' && root.child('staffAccounts').child(auth.uid).child('active').val() == true)) && ($uid != 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || (newData.exists() && newData.child('role').val() == 'admin' && newData.child('active').val() == true))",
+        ".validate": "!newData.exists() || (newData.hasChildren(['uid', 'name', 'role', 'active']) && newData.child('uid').val() == $uid && (newData.child('role').val() == 'admin' || newData.child('role').val() == 'staff') && newData.child('active').isBoolean())"
+      }
+    },
+
+    "voidLogs": {
+      ".read": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || (root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' && root.child('staffAccounts').child(auth.uid).child('active').val() == true))",
+      "$logId": {
+        ".write": "auth != null && !data.exists() && newData.exists() && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || ((root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' || root.child('staffAccounts').child(auth.uid).child('role').val() == 'staff') && root.child('staffAccounts').child(auth.uid).child('active').val() == true))"
+      }
+    },
+
+    "tables": {
+      ".read": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || ((root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' || root.child('staffAccounts').child(auth.uid).child('role').val() == 'staff') && root.child('staffAccounts').child(auth.uid).child('active').val() == true))",
+      "$tableKey": {
+        ".read": "auth != null",
+        ".write": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || ((root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' || root.child('staffAccounts').child(auth.uid).child('role').val() == 'staff') && root.child('staffAccounts').child(auth.uid).child('active').val() == true))",
+        "id": {
+          ".write": "auth != null && newData.isNumber() && (!data.exists() || data.val() == newData.val())"
+        },
+        "requestOpen": {
+          ".write": "auth != null && newData.val() == true && data.parent().child('status').val() != 'open'"
+        },
+        "requestedAt": {
+          ".write": "auth != null && newData.isNumber() && data.parent().child('status').val() != 'open'"
+        }
+      }
+    },
+
+    "orders": {
+      ".read": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || ((root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' || root.child('staffAccounts').child(auth.uid).child('role').val() == 'staff') && root.child('staffAccounts').child(auth.uid).child('active').val() == true))",
+      "$orderKey": {
+        ".write": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || ((root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' || root.child('staffAccounts').child(auth.uid).child('role').val() == 'staff') && root.child('staffAccounts').child(auth.uid).child('active').val() == true) || (!data.exists() && newData.exists() && newData.child('source').val() == 'customer' && newData.child('paid').val() == false && newData.child('status').val() == 'pending' && newData.child('tableId').isNumber() && newData.child('totalAmount').isNumber() && newData.child('totalAmount').val() > 0 && newData.child('items').exists() && root.child('tables').child('table_' + newData.child('tableId').val()).child('status').val() == 'open' && root.child('tables').child('table_' + newData.child('tableId').val()).child('sessionToken').val() == newData.child('sessionToken').val()))"
+      }
+    },
+
+    "liveOrders": {
+      ".read": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || ((root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' || root.child('staffAccounts').child(auth.uid).child('role').val() == 'staff') && root.child('staffAccounts').child(auth.uid).child('active').val() == true))",
+      "$shard": {
+        ".read": "auth != null",
+        "$orderKey": {
+          ".write": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || ((root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' || root.child('staffAccounts').child(auth.uid).child('role').val() == 'staff') && root.child('staffAccounts').child(auth.uid).child('active').val() == true) || (!data.exists() && newData.exists() && newData.child('source').val() == 'customer' && newData.child('paid').val() == false && newData.child('status').val() == 'pending' && $shard == 't_' + newData.child('tableId').val() && newData.child('tableId').isNumber() && newData.child('totalAmount').isNumber() && newData.child('totalAmount').val() > 0 && newData.child('items').exists() && root.child('tables').child('table_' + newData.child('tableId').val()).child('status').val() == 'open' && root.child('tables').child('table_' + newData.child('tableId').val()).child('sessionToken').val() == newData.child('sessionToken').val()))"
+        }
+      }
+    },
+
+    "meta": {
+      ".read": "auth != null",
+      "queueSeq": {
+        ".write": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || ((root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' || root.child('staffAccounts').child(auth.uid).child('role').val() == 'staff') && root.child('staffAccounts').child(auth.uid).child('active').val() == true) || (newData.isNumber() && (!data.exists() || newData.val() == data.val() + 1)))"
+      },
+      "ordersRev": {
+        ".write": "auth != null && newData.isString()"
+      },
+      "tablesRev": {
+        ".write": "auth != null && newData.isString()"
+      },
+      "cfgRev": {
+        ".write": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || ((root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' || root.child('staffAccounts').child(auth.uid).child('role').val() == 'staff') && root.child('staffAccounts').child(auth.uid).child('active').val() == true))"
+      },
+      "accRev": {
+        ".write": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || (root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' && root.child('staffAccounts').child(auth.uid).child('active').val() == true))"
+      },
+      "payRev": {
+        ".write": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || ((root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' || root.child('staffAccounts').child(auth.uid).child('role').val() == 'staff') && root.child('staffAccounts').child(auth.uid).child('active').val() == true))"
+      },
+      "liveIdxV": {
+        ".write": "auth != null && (auth.uid == 'WOlcaOI3fDPV6K0vxzRUZoXITBS2' || ((root.child('staffAccounts').child(auth.uid).child('role').val() == 'admin' || root.child('staffAccounts').child(auth.uid).child('role').val() == 'staff') && root.child('staffAccounts').child(auth.uid).child('active').val() == true))"
+      }
+    }
+  }
+}
