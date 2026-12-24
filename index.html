@@ -582,7 +582,9 @@
             fbAuth.staff = await fbAuthRefreshSession(s, AUTH_STAFF_KEY);
             return fbAuth.staff.idToken;
           } catch (e) {
-            if (e && e.status === 400) {
+            const code = String((e && e.code) || '');
+            const isRevoked = e && e.status === 400 && /TOKEN_EXPIRED|USER_DISABLED|USER_NOT_FOUND|INVALID_REFRESH_TOKEN|INVALID_GRANT/i.test(code);
+            if (isRevoked) {
               // token ถูกเพิกถอนหรือบัญชีถูกปิดใน Firebase Auth
               fbAuth.staff = null;
               _saveStoredAuth(AUTH_STAFF_KEY, null);
@@ -946,6 +948,7 @@
     const urlParams = new URLSearchParams(window.location.search);
     const paramTable = parseInt(urlParams.get('table'), 10);
     const isStaffParam = urlParams.get('staff') === '1';
+    const isQrPrintParam = urlParams.get('qrprint') === '1';
 
     let initialRoute = 'landing';
     let initialTable = null;
@@ -954,6 +957,11 @@
     } else if (paramTable >= 1) {
       initialRoute = 'customer';
       initialTable = paramTable;
+    } else if (isQrPrintParam) {
+      initialRoute = 'qrprint';
+    } else if (fbAuth.staff && fbAuth.staff.uid && fbAuth.staff.refreshToken) {
+      // เครื่องพนักงาน/แอดมินที่เคยล็อกอินไว้แล้ว: เข้าหน้าจัดการร้านพร้อมคิดเงินทันที ไม่ต้องกดผ่านหน้าแรก
+      initialRoute = 'staff';
     }
 
     const nowDateObj = new Date();
@@ -5012,53 +5020,57 @@
       const tab = window.state.staffTab;
 
       const tableRequests = Object.values(window.state.tables || {}).filter(t => t.requestOpen && t.status === 'closed' && t.id <= window.state.tableCount);
+      const openTablesCount = Object.values(window.state.tables || {}).filter(t => t.status === 'open' && t.id <= window.state.tableCount).length;
+      const walkinUnpaidCount = Object.values(window.state.orders || {}).filter(o => o.isWalkin && !o.paid).length;
       const activeOrders = Object.entries(window.state.orders || {})
         .filter(([_, o]) => o.status === 'pending' || o.status === 'cooking')
         .sort((a, b) => (a[1].createdAt || 0) - (b[1].createdAt || 0));
       const pendingCount = activeOrders.filter(([_, o]) => o.status === 'pending').length;
 
+      const navBtn = (id, icon, label, badge = 0, activeColor = 'text-slate-900') => {
+        const isAct = tab === id;
+        return `
+          <button type="button" onclick="setStaffTab('${id}')" class="relative flex flex-col items-center justify-center py-2 px-1 flex-1 transition ${isAct ? activeColor + ' font-extrabold' : 'text-slate-400 font-semibold'}">
+            ${isAct ? `<span class="absolute top-0 left-3 right-3 h-0.5 rounded-full bg-current"></span>` : ''}
+            <span class="text-lg leading-none">${icon}</span>
+            <span class="text-[11px] mt-1 leading-tight">${label}</span>
+            ${badge > 0 ? `<span class="absolute top-1 right-1/2 translate-x-4 bg-red-600 text-white min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold flex items-center justify-center shadow">${badge}</span>` : ''}
+          </button>
+        `;
+      };
+
       return `
-        <div class="p-4 flex flex-col gap-3.5">
-          <div class="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm flex flex-wrap justify-between items-center gap-2">
-            <div class="flex items-center gap-2">
-              <span class="px-2.5 py-0.5 rounded-full text-xs font-bold ${isAdmin ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800'}">${isAdmin ? '👑 Admin' : '🧑‍🍳 พนักงาน'}</span>
-              <span class="font-bold text-sm">${user.name}</span>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <button type="button" onclick="enableAndTestSound()" class="px-3 py-1.5 rounded-xl text-xs font-bold ${window.state.soundEnabled ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-400 text-slate-900'}">
-                ${window.state.soundEnabled ? '🔊 เสียงเตือนทำงานอยู่' : '🔔 แตะเปิดเสียงเตือน'}
-              </button>
-              <button type="button" onclick="logoutStaff()" class="bg-slate-200 text-slate-700 font-bold rounded-xl px-3 py-1.5 text-xs">ออก</button>
+        <div class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-3.5 py-2.5 flex justify-between items-center gap-2 shadow-xs">
+          <div class="flex items-center gap-2 min-w-0">
+            <img src="${APP_LOGO_SRC}" alt="โลโก้" class="w-8 h-8 rounded-full object-cover border border-red-200 shrink-0 bg-white" />
+            <div class="min-w-0">
+              <div class="font-bold text-xs text-slate-900 truncate">${escapeHtmlAttr(user.name)}</div>
+              <div class="text-[10px] font-bold ${isAdmin ? 'text-amber-700' : 'text-blue-700'}">${isAdmin ? '👑 เจ้าของร้าน' : '🧑‍🍳 พนักงาน'}</div>
             </div>
           </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="enableAndTestSound()" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold ${window.state.soundEnabled ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-400 text-slate-900 animate-pulse'}">
+              ${window.state.soundEnabled ? '🔊 เสียงเปิด' : '🔔 เปิดเสียง'}
+            </button>
+            <button type="button" onclick="logoutStaff()" class="bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold rounded-xl px-2.5 py-1.5 text-[11px]">ออก</button>
+          </div>
+        </div>
 
+        <div class="p-3.5 pb-28 flex flex-col gap-3.5">
           ${tableRequests.length > 0 ? `
-            <div class="animate-alert bg-red-50 border-2 border-red-600 rounded-2xl p-3.5 flex flex-col gap-2">
-              <div class="font-bold text-red-700 text-xs">🚨 มีลูกค้าสแกนขอเปิดโต๊ะ! (ส่งเสียงเตือนทุก 2 วิ)</div>
+            <div class="animate-alert bg-red-50 border-2 border-red-600 rounded-2xl p-3 flex flex-col gap-2 shadow-sm">
+              <div class="font-bold text-red-700 text-xs">🚨 มีลูกค้าสแกนขอเปิดโต๊ะ!</div>
               ${tableRequests.map(t => `
-                <div class="bg-white p-2.5 rounded-xl flex justify-between items-center flex-wrap gap-2">
-                  <span class="font-bold text-sm">โต๊ะ ${t.id} กำลังรอเปิดโต๊ะ</span>
+                <div class="bg-white p-2.5 rounded-xl flex justify-between items-center gap-2">
+                  <span class="font-bold text-sm text-slate-900">โต๊ะ ${t.id}</span>
                   <div class="flex gap-1.5">
-                    <button type="button" onclick="openTableSession(${t.id})" class="bg-emerald-600 text-white font-bold rounded-xl px-3 py-1.5 text-xs">✅ อนุมัติเปิดโต๊ะ ${t.id}</button>
-                    <button type="button" onclick="dismissTableRequest(${t.id})" class="bg-slate-200 text-slate-700 font-bold rounded-xl px-2.5 py-1.5 text-xs">ยกเลิก</button>
+                    <button type="button" onclick="openTableSession(${t.id})" class="bg-emerald-600 text-white font-bold rounded-xl px-3.5 py-2 text-xs">✅ เปิดโต๊ะ ${t.id}</button>
+                    <button type="button" onclick="dismissTableRequest(${t.id})" class="bg-slate-100 text-slate-600 font-bold rounded-xl px-2.5 py-2 text-xs">✕</button>
                   </div>
                 </div>
               `).join('')}
             </div>
           ` : ''}
-
-          <div class="${isAdmin ? 'grid grid-cols-2 sm:grid-cols-5 gap-2' : 'grid grid-cols-3 gap-2'}">
-            <button type="button" onclick="setStaffTab('tables')" class="py-3 px-1.5 rounded-2xl font-bold text-xs border text-center ${tab === 'tables' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'}">🪑 จัดการโต๊ะ (1–${window.state.tableCount})</button>
-            <button type="button" onclick="setStaffTab('walkin')" class="py-3 px-1.5 rounded-2xl font-bold text-xs border text-center ${tab === 'walkin' ? 'bg-purple-700 text-white border-purple-700' : 'bg-white text-slate-700 border-slate-200'}">🧾 หน้าร้าน / กลับบ้าน</button>
-            <button type="button" onclick="setStaffTab('kds')" class="py-3 px-1.5 rounded-2xl font-bold text-xs border text-center relative ${tab === 'kds' ? 'bg-red-600 text-white border-red-600' : 'bg-white text-slate-700 border-slate-200'}">
-              🔥 คิวครัว (${activeOrders.length})
-              ${pendingCount > 0 ? `<span class="absolute -top-1.5 -right-1.5 bg-yellow-400 text-slate-900 w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center shadow">${pendingCount}</span>` : ''}
-            </button>
-            ${isAdmin ? `
-              <button type="button" onclick="setStaffTab('history')" class="py-3 px-1.5 rounded-2xl font-bold text-xs border text-center ${tab === 'history' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-700 border-slate-200'}">📊 ยอดขาย & ประวัติ</button>
-              <button type="button" onclick="setStaffTab('cms')" class="py-3 px-1.5 rounded-2xl font-bold text-xs border text-center ${tab === 'cms' ? 'bg-amber-500 text-slate-900 border-amber-500' : 'bg-white text-slate-700 border-slate-200'}">⚙️ Admin CMS</button>
-            ` : ''}
-          </div>
 
           ${tab === 'tables' ? renderTablesTab(isAdmin) : ''}
           ${tab === 'walkin' ? renderWalkinTab(isAdmin) : ''}
@@ -5066,6 +5078,16 @@
           ${isAdmin && tab === 'history' ? renderHistoryTab() : ''}
           ${isAdmin && tab === 'cms' ? renderCmsTab(user) : ''}
         </div>
+
+        <nav class="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
+          <div class="max-w-3xl mx-auto flex items-stretch">
+            ${navBtn('tables', '🪑', `โต๊ะ${openTablesCount > 0 ? ' (' + openTablesCount + ')' : ''}`, tableRequests.length, 'text-emerald-700')}
+            ${navBtn('walkin', '🛍️', 'หน้าร้าน', walkinUnpaidCount, 'text-purple-700')}
+            ${navBtn('kds', '🔥', `ครัว${activeOrders.length > 0 ? ' (' + activeOrders.length + ')' : ''}`, pendingCount, 'text-red-600')}
+            ${isAdmin ? navBtn('history', '📊', 'ยอดขาย', 0, 'text-emerald-700') : ''}
+            ${isAdmin ? navBtn('cms', '⚙️', 'ตั้งค่า', 0, 'text-amber-600') : ''}
+          </div>
+        </nav>
       `;
     }
 
@@ -5074,62 +5096,68 @@
       const openTables = allTables.filter(t => t.status === 'open').sort((a, b) => a.id - b.id);
       const closedTables = allTables.filter(t => t.status !== 'open').sort((a, b) => a.id - b.id);
 
-      const renderTableCard = (t) => {
-        const isOpen = t.status === 'open';
+      const totalUnpaidAllTables = openTables.reduce((sum, t) => {
+        const tSum = Object.values(window.state.orders || {})
+          .filter(o => Number(o.tableId) === Number(t.id) && !o.paid)
+          .reduce((s, o) => s + (o.totalAmount || 0), 0);
+        return sum + tSum;
+      }, 0);
+
+      const renderOpenCard = (t) => {
         const tOrders = Object.values(window.state.orders || {}).filter(o => Number(o.tableId) === Number(t.id) && !o.paid);
         const total = tOrders.reduce((s, o) => s + (o.totalAmount || 0), 0);
-
         return `
-          <div class="bg-white rounded-2xl p-3.5 border-2 ${isOpen ? 'border-emerald-500 shadow-sm' : (t.requestOpen ? 'animate-alert border-red-500' : 'border-slate-200')} flex flex-col justify-between gap-2.5">
-            <div class="flex justify-between items-start">
-              <div>
-                <div class="flex items-center gap-1.5">
-                  <span class="text-base font-bold">โต๊ะ ${t.id}</span>
-                  <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${isOpen ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'}">${isOpen ? '🟢 เปิดใช้งาน' : '⚪ ว่าง'}</span>
-                </div>
-                ${isOpen ? `<div class="text-[11px] text-slate-400 mt-0.5">รหัส: ${escapeHtmlAttr(t.sessionToken)}</div>` : ''}
+          <div class="bg-white rounded-2xl p-3.5 border border-emerald-300 border-l-4 border-l-emerald-500 shadow-sm flex flex-col gap-2.5">
+            <div class="flex justify-between items-center gap-2">
+              <div class="flex items-center gap-2">
+                <span class="text-lg font-extrabold text-slate-900">โต๊ะ ${t.id}</span>
+                <span class="text-[11px] text-slate-500 font-semibold">${tOrders.length} ออเดอร์</span>
               </div>
-              ${isOpen ? `<div class="text-right"><div class="text-[11px] text-slate-400">ยอดรวม</div><div class="font-bold text-red-600 text-base">฿${total}</div></div>` : ''}
+              <div class="flex items-center gap-2">
+                ${isAdmin ? `<button type="button" onclick="adminMoveTable(${t.id})" class="px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">🔄 ย้าย</button>` : ''}
+                <span class="font-extrabold text-red-600 text-lg">฿${total.toLocaleString()}</span>
+              </div>
             </div>
-
-            ${isOpen ? `
-              <div class="flex flex-col gap-2 pt-2 border-t border-slate-100">
-                <div class="flex justify-between items-center text-xs text-slate-600">
-                  <span>${tOrders.length} รายการในรอบนี้</span>
-                  <button type="button" onclick="openTableBillModal(${t.id})" class="text-blue-600 font-bold underline">ดูบิล / เพิ่มกากหมู-น้ำ</button>
-                </div>
-                <div class="grid grid-cols-2 gap-2">
-                  <button type="button" onclick="window.state.walkinTargetTable='${t.id}'; setStaffTab('walkin', { keepTarget: true });" class="bg-blue-100 text-blue-800 font-bold rounded-xl py-2 text-xs">+ สั่งให้โต๊ะนี้</button>
-                  <button type="button" onclick="openTableBillModal(${t.id})" class="bg-red-600 text-white font-bold rounded-xl py-2 text-xs">คิดเงิน / ปิดโต๊ะ</button>
-                </div>
-                ${isAdmin ? `
-                  <button type="button" onclick="adminMoveTable(${t.id})" class="w-full bg-amber-100 text-amber-900 font-bold rounded-xl py-1.5 text-[11px]">
-                    🔄 ย้ายโต๊ะ (Admin)
-                  </button>
-                ` : ''}
-              </div>
-            ` : `
-              <button type="button" onclick="openTableSession(${t.id})" class="w-full font-bold rounded-xl py-2 text-xs ${t.requestOpen ? 'bg-red-600 text-white' : 'bg-emerald-100 text-emerald-800'}">
-                ${t.requestOpen ? '🔔 อนุมัติเปิดโต๊ะทันที' : '+ กดเปิดโต๊ะ'}
-              </button>
-            `}
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" onclick="window.state.walkinTargetTable='${t.id}'; setStaffTab('walkin', { keepTarget: true });" class="bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 font-bold rounded-xl py-2.5 text-xs">+ สั่งเพิ่ม</button>
+              <button type="button" onclick="openTableBillModal(${t.id})" class="bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl py-2.5 text-xs">💵 บิล / คิดเงิน</button>
+            </div>
           </div>
         `;
       };
 
+      const renderClosedTile = (t) => `
+        <button type="button" onclick="openTableSession(${t.id})" class="rounded-2xl p-3 border-2 text-center transition active:scale-95 flex flex-col items-center justify-center gap-0.5 ${t.requestOpen ? 'animate-alert bg-red-600 border-red-700 text-white shadow' : 'bg-white border-slate-200 hover:border-emerald-400 text-slate-800'}">
+          <span class="text-base font-extrabold">โต๊ะ ${t.id}</span>
+          <span class="text-[11px] font-bold ${t.requestOpen ? 'text-yellow-200' : 'text-emerald-600'}">${t.requestOpen ? '🔔 ขอเปิด!' : '+ เปิดโต๊ะ'}</span>
+        </button>
+      `;
+
       return `
         <div class="flex flex-col gap-4">
+          <div class="bg-slate-900 text-white rounded-2xl px-4 py-3 flex justify-between items-center shadow-sm">
+            <div>
+              <div class="text-[11px] text-slate-300">โต๊ะเปิดใช้งานอยู่</div>
+              <div class="text-base font-extrabold">${openTables.length} / ${allTables.length} โต๊ะ</div>
+            </div>
+            <div class="text-right">
+              <div class="text-[11px] text-slate-300">ยอดค้างในร้าน</div>
+              <div class="text-base font-extrabold text-amber-300">฿${totalUnpaidAllTables.toLocaleString()}</div>
+            </div>
+          </div>
+
           <div>
-            <h3 class="font-bold text-emerald-800 text-sm mb-2">🟢 โต๊ะที่กำลังเปิดใช้งาน (${openTables.length} โต๊ะ)</h3>
+            <div class="text-xs font-bold text-emerald-800 mb-2">🟢 โต๊ะที่กำลังเปิด (${openTables.length})</div>
             ${openTables.length === 0 ? `
-              <div class="bg-white rounded-2xl p-6 border border-slate-200 text-center text-slate-400 text-xs">ยังไม่มีโต๊ะที่เปิดใช้งานในขณะนี้</div>
+              <div class="bg-white rounded-2xl p-5 border border-slate-200 text-center text-slate-400 text-xs">ยังไม่มีโต๊ะที่เปิดอยู่ — แตะโต๊ะว่างด้านล่างเพื่อเปิดได้เลย</div>
             ` : `
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${openTables.map(renderTableCard).join('')}</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">${openTables.map(renderOpenCard).join('')}</div>
             `}
           </div>
+
           <div>
-            <h3 class="font-bold text-slate-600 text-sm mb-2">⚪ โต๊ะที่ยังไม่เปิด (${closedTables.length} โต๊ะ)</h3>
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">${closedTables.map(renderTableCard).join('')}</div>
+            <div class="text-xs font-bold text-slate-500 mb-2">⚪ โต๊ะว่าง — แตะ 1 ครั้งเพื่อเปิด (${closedTables.length})</div>
+            <div class="grid grid-cols-3 sm:grid-cols-4 gap-2">${closedTables.map(renderClosedTile).join('')}</div>
           </div>
         </div>
       `;
@@ -5161,6 +5189,12 @@
 
       return `
         <div class="flex flex-col gap-3.5">
+          ${walkinOrders.length > 0 ? `
+            <button type="button" onclick="const el = document.getElementById('walkin-unpaid-box'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });" class="w-full bg-emerald-600 text-white rounded-2xl px-4 py-2.5 shadow-sm flex justify-between items-center text-xs font-bold">
+              <span>💵 มีบิลหน้าร้านรอรับเงิน ${walkinOrders.length} บิล</span>
+              <span class="underline">แตะไปคิดเงิน ↓</span>
+            </button>
+          ` : ''}
           <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col gap-3">
             <div class="flex justify-between items-center gap-2 flex-wrap">
               <h3 class="font-bold text-sm">🧾 คีย์ออเดอร์หน้าร้าน / สั่งแทนลูกค้า</h3>
@@ -5248,7 +5282,7 @@
             ` : ''}
 
             ${window.state.walkinCart.length > 0 ? `
-              <div class="bg-purple-50 border border-purple-200 rounded-2xl p-3 flex flex-col gap-2">
+              <div id="walkin-cart-box" class="bg-purple-50 border border-purple-200 rounded-2xl p-3 flex flex-col gap-2">
                 <div class="flex justify-between items-center">
                   <div class="font-bold text-xs text-purple-900">รายการที่เลือกไว้ (${window.state.walkinCart.length} รายการ)</div>
                   <button type="button" onclick="window.state.walkinCart = []; render();" class="text-[11px] text-red-600 font-bold underline">ล้างตะกร้า</button>
@@ -5293,7 +5327,7 @@
           </div>
 
           ${walkinOrders.length > 0 ? `
-            <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col gap-2.5">
+            <div id="walkin-unpaid-box" class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col gap-2.5">
               <h3 class="font-bold text-sm">💵 บิลหน้าร้าน / กลับบ้าน (รอรับเงิน) (${walkinOrders.length} บิล)</h3>
               ${walkinOrders.map(([key, o]) => {
                 const statusBadge = o.status === 'served'
@@ -5375,39 +5409,78 @@
               }).join('')}
             </div>
           ` : ''}
+          ${window.state.walkinCart.length > 0 ? `
+            <div class="fixed bottom-[62px] left-0 right-0 z-30 px-3 pointer-events-none">
+              <div class="max-w-3xl mx-auto bg-slate-900 text-white rounded-2xl p-2.5 shadow-xl flex items-center justify-between gap-2 pointer-events-auto">
+                <button type="button" onclick="const el = document.getElementById('walkin-cart-box'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });" class="text-left pl-1 min-w-0">
+                  <div class="text-[11px] text-slate-300 leading-tight">🛍️ ${window.state.walkinCart.reduce((s, i) => s + (i.qty || 1), 0)} รายการ (แตะดู)</div>
+                  <div class="text-base font-extrabold text-amber-300 leading-tight">฿${totalWalkinCart.toLocaleString()}</div>
+                </button>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  ${isWalkinTarget ? `
+                    <button type="button" onclick="submitWalkinOrder(false)" class="bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-xl px-3 py-2 text-xs">🚀 ส่งครัว</button>
+                    <button type="button" onclick="submitWalkinOrder(true)" class="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-extrabold rounded-xl px-3.5 py-2 text-xs">💵 คิดเงินเลย</button>
+                  ` : `
+                    <button type="button" onclick="submitWalkinOrder(false)" class="bg-blue-500 hover:bg-blue-600 text-white font-bold rounded-xl px-4 py-2 text-xs">🚀 ส่งให้โต๊ะ ${escapeHtmlAttr(window.state.walkinTargetTable)}</button>
+                  `}
+                </div>
+              </div>
+            </div>
+          ` : ''}
         </div>
       `;
     }
 
+    window.toggleKdsStockPanel = function() {
+      window.state.kdsStockOpen = !window.state.kdsStockOpen;
+      render();
+    };
+
     function renderKdsTab(activeOrders, isAdmin) {
       const kdsMenus = window.state.menuItems.filter(m => !m.staffOnly);
+      const allIngs = [...normalizeNoodlesList(window.state.noodles), ...normalizeToppingsList(window.state.toppings)]
+        .filter((obj, idx, arr) => arr.findIndex(x => x.name === obj.name) === idx);
+      const soldOutCount = kdsMenus.filter(m => !m.available).length + allIngs.filter(i => isNameSoldOut(i.name)).length;
+      const stockOpen = !!window.state.kdsStockOpen;
+
       return `
         <div class="flex flex-col gap-3.5">
-          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col gap-3">
-            <div>
-              <div class="text-xs font-bold mb-2">⚡ กดเปิด/ปิดเมนูที่หมดด่วน (อัปเดตหน้าลูกค้าทันที)</div>
-              <div class="flex flex-wrap gap-1.5">
-                ${kdsMenus.map(m => `
-                  <button type="button" onclick="toggleMenuAvailability('${m.id}', ${m.available})" class="px-2.5 py-1.5 rounded-xl border text-xs font-bold ${m.available ? 'bg-emerald-50 border-emerald-600 text-emerald-800' : 'bg-slate-100 border-slate-300 text-red-700 line-through'}">
-                    ${m.available ? '🟢' : '🔴 หมด:'} ${m.name}
-                  </button>
-                `).join('')}
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <button type="button" onclick="toggleKdsStockPanel()" class="w-full px-4 py-3 flex justify-between items-center text-left">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-xs text-slate-800">⚡ เปิด/ปิดเมนู & วัตถุดิบที่หมดด่วน</span>
+                ${soldOutCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-bold">หมด ${soldOutCount}</span>` : `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">มีครบ</span>`}
               </div>
-            </div>
-            <div class="pt-2.5 border-t border-slate-100">
-              <div class="text-xs font-bold mb-2">🥩 กดเปิด/ปิดเส้น & เครื่อง/ท็อปปิ้งที่หมดด่วน (กันลูกค้ากดสั่งของหมดทันที)</div>
-              <div class="flex flex-wrap gap-1.5">
-                ${[...normalizeNoodlesList(window.state.noodles), ...normalizeToppingsList(window.state.toppings)].filter((obj, idx, arr) => arr.findIndex(x => x.name === obj.name) === idx).map(ingObj => {
-                  const isOut = isNameSoldOut(ingObj.name);
-                  const safeIng = escapeHtmlAttr(ingObj.name);
-                  return `
-                    <button type="button" onclick="toggleIngredientAvailability('${safeIng}')" class="px-2.5 py-1.5 rounded-xl border text-xs font-bold ${!isOut ? 'bg-slate-50 border-slate-300 text-slate-800' : 'bg-red-50 border-red-400 text-red-700 line-through'}">
-                      ${!isOut ? '✓' : '🔴 หมด:'} ${ingObj.name}
-                    </button>
-                  `;
-                }).join('')}
+              <span class="text-xs font-bold text-slate-400">${stockOpen ? '▲ ซ่อน' : '▼ แตะเปิด'}</span>
+            </button>
+            ${stockOpen ? `
+              <div class="px-4 pb-4 pt-1 border-t border-slate-100 flex flex-col gap-3">
+                <div>
+                  <div class="text-xs font-bold mb-2">เมนูหลัก:</div>
+                  <div class="flex flex-wrap gap-1.5">
+                    ${kdsMenus.map(m => `
+                      <button type="button" onclick="toggleMenuAvailability('${m.id}', ${m.available})" class="px-2.5 py-1.5 rounded-xl border text-xs font-bold ${m.available ? 'bg-emerald-50 border-emerald-600 text-emerald-800' : 'bg-slate-100 border-slate-300 text-red-700 line-through'}">
+                        ${m.available ? '🟢' : '🔴 หมด:'} ${m.name}
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+                <div class="pt-2.5 border-t border-slate-100">
+                  <div class="text-xs font-bold mb-2">เส้น & เครื่อง/ท็อปปิ้ง:</div>
+                  <div class="flex flex-wrap gap-1.5">
+                    ${allIngs.map(ingObj => {
+                      const isOut = isNameSoldOut(ingObj.name);
+                      const safeIng = escapeHtmlAttr(ingObj.name);
+                      return `
+                        <button type="button" onclick="toggleIngredientAvailability('${safeIng}')" class="px-2.5 py-1.5 rounded-xl border text-xs font-bold ${!isOut ? 'bg-slate-50 border-slate-300 text-slate-800' : 'bg-red-50 border-red-400 text-red-700 line-through'}">
+                          ${!isOut ? '✓' : '🔴 หมด:'} ${ingObj.name}
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
               </div>
-            </div>
+            ` : ''}
           </div>
 
           <div class="flex flex-col gap-3">
