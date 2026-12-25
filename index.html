@@ -5694,6 +5694,7 @@
     // ==========================================
     function renderHistoryTab() {
       const searchQ = (window.state.historySearch || '').trim().toLowerCase();
+      const payFilter = window.state.salesPayFilter || 'all';
       const startYmd = window.state.salesStartDate || '';
       const endYmd = window.state.salesEndDate || '';
 
@@ -5706,29 +5707,17 @@
       };
 
       const thaiMonthsShort = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
-      const thaiDaysShort = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
-      const englishMonthsShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-      const formatRangeLabel = (sYmd, eYmd) => {
-        if (!sYmd && !eYmd) return 'ทั้งหมด';
-        const fmtEn = (ymd) => {
-          const parts = ymd.split('-');
-          if (parts.length !== 3) return ymd;
-          const mIdx = Math.max(0, Math.min(11, parseInt(parts[1], 10) - 1));
-          return `${parts[2]} ${englishMonthsShort[mIdx]} ${parts[0]}`;
-        };
-        return `${fmtEn(sYmd || eYmd)} - ${fmtEn(eYmd || sYmd)}`;
-      };
+      const thaiDaysShort = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
 
       const formatThaiShortDateOnly = (ymd) => {
-        const parts = ymd.split('-');
+        const parts = String(ymd || '').split('-');
         if (parts.length !== 3) return ymd;
         const m = parseInt(parts[1], 10), d = parseInt(parts[2], 10);
         return `${d} ${thaiMonthsShort[Math.max(0, Math.min(11, m - 1))] || ''}`;
       };
 
       const formatThaiDayLabel = (ymd) => {
-        const parts = ymd.split('-');
+        const parts = String(ymd || '').split('-');
         if (parts.length !== 3) return ymd;
         const y = parseInt(parts[0], 10), m = parseInt(parts[1], 10), d = parseInt(parts[2], 10);
         const dt = new Date(y, m - 1, d);
@@ -5736,12 +5725,33 @@
       };
 
       const formatThaiFullDate = (ymd) => {
-        const parts = ymd.split('-');
+        const parts = String(ymd || '').split('-');
         if (parts.length !== 3) return ymd;
         const y = parseInt(parts[0], 10), m = parseInt(parts[1], 10), d = parseInt(parts[2], 10);
         const dt = new Date(y, m - 1, d);
         return `${d} ${thaiMonthsShort[Math.max(0, Math.min(11, m - 1))] || ''} ${y + 543} (${thaiDaysShort[dt.getDay()] || ''})`;
       };
+
+      const formatRangeLabel = (sYmd, eYmd) => {
+        if (!sYmd && !eYmd) return 'ทั้งหมด';
+        if (sYmd && eYmd && sYmd === eYmd) return formatThaiFullDate(sYmd);
+        return `${formatThaiShortDateOnly(sYmd || eYmd)} – ${formatThaiFullDate(eYmd || sYmd)}`;
+      };
+
+      const nowLocal = new Date();
+      const todayYmd = toLocalYMD(nowLocal.getTime());
+      const yestYmd = toLocalYMD(new Date(nowLocal.getFullYear(), nowLocal.getMonth(), nowLocal.getDate() - 1, 12).getTime());
+      const last7Ymd = toLocalYMD(new Date(nowLocal.getFullYear(), nowLocal.getMonth(), nowLocal.getDate() - 6, 12).getTime());
+      const last30Ymd = toLocalYMD(new Date(nowLocal.getFullYear(), nowLocal.getMonth(), nowLocal.getDate() - 29, 12).getTime());
+      const monthStartYmd = toLocalYMD(new Date(nowLocal.getFullYear(), nowLocal.getMonth(), 1, 12).getTime());
+
+      const activePreset = (!startYmd && !endYmd) ? 'all'
+        : (startYmd === todayYmd && endYmd === todayYmd) ? 'today'
+        : (startYmd === yestYmd && endYmd === yestYmd) ? 'yesterday'
+        : (startYmd === last7Ymd && endYmd === todayYmd) ? '7'
+        : (startYmd === last30Ymd && endYmd === todayYmd) ? '30'
+        : (startYmd === monthStartYmd && endYmd === todayYmd) ? 'month'
+        : 'custom';
 
       const allPaidOrders = Object.entries(window.state.orders || {}).filter(([_, o]) => o && o.paid === true);
 
@@ -5754,68 +5764,57 @@
         return true;
       });
 
-      const filteredPaidOrders = rangePaidOrders
-        .filter(([_, o]) => {
-          if (!searchQ) return true;
-          const qStr = (o.queue || '').toLowerCase();
-          const tStr = o.isWalkin ? (o.customerLabel || 'กลับบ้าน').toLowerCase() : `โต๊ะ ${o.tableId}`;
-          const itemStr = (o.items || []).map(i => i.name).join(' ').toLowerCase();
-          return qStr.includes(searchQ) || tStr.includes(searchQ) || itemStr.includes(searchQ);
-        })
-        .sort((a, b) => (b[1].paidAt || b[1].createdAt || 0) - (a[1].paidAt || a[1].createdAt || 0));
-
-      const nowLocal = new Date();
-      const cutoff30Date = new Date(nowLocal.getFullYear(), nowLocal.getMonth(), nowLocal.getDate() - 29, 0, 0, 0, 0);
-      const cutoff30Ymd = toLocalYMD(cutoff30Date.getTime());
-      const todayYmd = toLocalYMD(nowLocal.getTime());
-
-      const last30PaidOrders = allPaidOrders
-        .filter(([_, o]) => {
-          const ts = o.paidAt || o.createdAt || 0;
-          if (!ts) return false;
-          const ymd = toLocalYMD(ts);
-          return ymd >= cutoff30Ymd && ymd <= todayYmd;
-        })
-        .sort((a, b) => (b[1].paidAt || b[1].createdAt || 0) - (a[1].paidAt || a[1].createdAt || 0));
-
-      let last30Cash = 0, last30Qr = 0;
-      last30PaidOrders.forEach(([_, o]) => {
-        const amt = Number(o.totalAmount) || 0;
-        if (o.paymentMethod === 'transfer') last30Qr += amt;
-        else last30Cash += amt;
-      });
-      const last30Total = last30Cash + last30Qr;
-
-      const totalRevenue = rangePaidOrders.reduce((s, [_, o]) => s + (Number(o.totalAmount) || 0), 0);
-      const totalOrdersCount = rangePaidOrders.length;
-      const avgPerOrder = totalOrdersCount > 0 ? Math.round(totalRevenue / totalOrdersCount) : 0;
-
-      let cashTotal = 0, transferTotal = 0;
+      let cashTotal = 0, cashCount = 0;
+      let transferTotal = 0, transferCount = 0;
+      let dineInTotal = 0, dineInCount = 0;
+      let walkinTotal = 0, walkinCount = 0;
+      let totalItemsSold = 0;
       const dayMap = {};
+      const itemMap = {};
+      const hourMap = {};
 
       rangePaidOrders.forEach(([key, o]) => {
         const amt = Number(o.totalAmount) || 0;
         const isTransfer = o.paymentMethod === 'transfer';
-        if (isTransfer) transferTotal += amt;
-        else cashTotal += amt;
+        if (isTransfer) { transferTotal += amt; transferCount += 1; }
+        else { cashTotal += amt; cashCount += 1; }
 
-        const ymd = toLocalYMD(o.paidAt || o.createdAt || Date.now());
+        if (o.isWalkin) { walkinTotal += amt; walkinCount += 1; }
+        else { dineInTotal += amt; dineInCount += 1; }
+
+        const ts = o.paidAt || o.createdAt || Date.now();
+        const ymd = toLocalYMD(ts);
         if (!dayMap[ymd]) dayMap[ymd] = { ymd, orders: 0, total: 0, cash: 0, transfer: 0, orderEntries: [] };
         dayMap[ymd].orders += 1;
         dayMap[ymd].total += amt;
         if (isTransfer) dayMap[ymd].transfer += amt;
         else dayMap[ymd].cash += amt;
         dayMap[ymd].orderEntries.push([key, o]);
-        dayMap[ymd].orderEntries.sort((a, b) => {
-          const ta = (b[1] && (b[1].paidAt || b[1].createdAt)) || 0;
-          const tb = (a[1] && (a[1].paidAt || a[1].createdAt)) || 0;
-          if (ta !== tb) return ta - tb;
-          const qa = parseInt(String((b[1] && b[1].queue) || '').replace(/\D/g, ''), 10) || 0;
-          const qb = parseInt(String((a[1] && a[1].queue) || '').replace(/\D/g, ''), 10) || 0;
-          return qa - qb;
+
+        const hr = new Date(ts).getHours();
+        if (!hourMap[hr]) hourMap[hr] = { hour: hr, orders: 0, total: 0 };
+        hourMap[hr].orders += 1;
+        hourMap[hr].total += amt;
+
+        (o.items || []).forEach(it => {
+          if (!it || !it.name) return;
+          const q = Number(it.qty) || 1;
+          const tPrice = Number(it.totalPrice) || ((Number(it.unitPrice) || 0) * q);
+          totalItemsSold += q;
+          const kName = String(it.name).trim();
+          if (!itemMap[kName]) itemMap[kName] = { name: kName, qty: 0, revenue: 0 };
+          itemMap[kName].qty += q;
+          itemMap[kName].revenue += tPrice;
         });
       });
 
+      Object.values(dayMap).forEach(d => {
+        d.orderEntries.sort((a, b) => (b[1].paidAt || b[1].createdAt || 0) - (a[1].paidAt || a[1].createdAt || 0));
+      });
+
+      const totalRevenue = cashTotal + transferTotal;
+      const totalOrdersCount = rangePaidOrders.length;
+      const avgPerOrder = totalOrdersCount > 0 ? Math.round(totalRevenue / totalOrdersCount) : 0;
       const activeDaysCount = Object.keys(dayMap).length;
       const avgPerDay = activeDaysCount > 0 ? Math.round(totalRevenue / activeDaysCount) : 0;
       const cashPct = totalRevenue > 0 ? Math.round((cashTotal / totalRevenue) * 100) : 0;
@@ -5841,123 +5840,204 @@
       const activeChartAvg = activeChartRow && activeChartRow.orders > 0 ? Math.round(activeChartRow.total / activeChartRow.orders) : 0;
       const selectedDetailYmd = window.state.selectedDetailYmd || '';
 
-      // ประวัติบิล: แสดงทีละ 50 บิล และสรุปยอดรวมของบิลทั้งหมดในช่วง/คำค้นที่เลือก
-      const historyLimit = Math.max(50, Number(window.state.historyLimit) || 50);
-      const shownOrders = filteredPaidOrders.slice(0, historyLimit);
-      let billsCash = 0, billsQr = 0;
-      filteredPaidOrders.forEach(([_, o]) => {
-        const amt = Number(o.totalAmount) || 0;
-        if (o.paymentMethod === 'transfer') billsQr += amt; else billsCash += amt;
-      });
-      const billsTotal = billsCash + billsQr;
+      const topItemsAll = Object.values(itemMap).sort((a, b) => b.qty - a.qty || b.revenue - a.revenue);
+      const showAllTopItems = !!window.state.salesShowAllItems;
+      const shownTopItems = showAllTopItems ? topItemsAll : topItemsAll.slice(0, 5);
+      const maxItemQty = Math.max(1, ...(topItemsAll.length ? topItemsAll.map(i => i.qty) : [1]));
+
+      const peakHours = Object.values(hourMap).sort((a, b) => a.hour - b.hour);
+      const maxHourTotal = Math.max(1, ...(peakHours.length ? peakHours.map(h => h.total) : [1]));
+      const topHour = peakHours.length ? [...peakHours].sort((a, b) => b.total - a.total)[0] : null;
+
+      // กรองบิลตามคำค้นหาและวิธีชำระเงิน
+      const filteredPaidOrders = rangePaidOrders
+        .filter(([_, o]) => {
+          if (payFilter === 'cash' && o.paymentMethod === 'transfer') return false;
+          if (payFilter === 'transfer' && o.paymentMethod !== 'transfer') return false;
+          if (payFilter === 'walkin' && !o.isWalkin) return false;
+          if (payFilter === 'dinein' && o.isWalkin) return false;
+          if (!searchQ) return true;
+          const qStr = (o.queue || '').toLowerCase();
+          const tStr = (o.isWalkin ? (o.customerLabel || 'กลับบ้าน หน้าร้าน') : `โต๊ะ ${o.tableId}`).toLowerCase();
+          const itemStr = (o.items || []).map(i => i.name).join(' ').toLowerCase();
+          const payStr = o.paymentMethod === 'transfer' ? 'qr โอน' : 'เงินสด สด';
+          return qStr.includes(searchQ) || tStr.includes(searchQ) || itemStr.includes(searchQ) || payStr.includes(searchQ);
+        })
+        .sort((a, b) => (b[1].paidAt || b[1].createdAt || 0) - (a[1].paidAt || a[1].createdAt || 0));
+
+      const hasBillFilter = !!searchQ || payFilter !== 'all';
+      const historyLimit = Math.max(30, Number(window.state.historyLimit) || 30);
+      const shownFilteredBills = filteredPaidOrders.slice(0, historyLimit);
+      const filteredBillsSum = filteredPaidOrders.reduce((s, [_, o]) => s + (Number(o.totalAmount) || 0), 0);
+
+      // เก็บข้อมูลสรุปล่าสุดไว้สำหรับปุ่มคัดลอกส่ง LINE / ส่งออก CSV
+      window._lastSalesReport = {
+        rangeLabel: formatRangeLabel(startYmd, endYmd),
+        startYmd, endYmd,
+        totalRevenue, totalOrdersCount, avgPerOrder, totalItemsSold,
+        cashTotal, cashCount, transferTotal, transferCount,
+        dineInTotal, dineInCount, walkinTotal, walkinCount,
+        topItemsAll,
+        orders: filteredPaidOrders
+      };
+
+      const presetBtn = (key, label) => `
+        <button type="button" onclick="setSalesRangePreset('${key}')" class="px-3 py-1.5 rounded-full border text-xs font-bold transition ${activePreset === key ? 'bg-slate-900 text-white border-slate-900 shadow-xs' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'}">
+          ${label}
+        </button>
+      `;
 
       return `
         <div class="flex flex-col gap-3.5">
-          <!-- หัวข้อและตัวเลือกช่วงวันที่ -->
-          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col gap-2.5">
-            <div>
-              <h3 class="font-bold text-lg text-slate-900">สถิติยอดขาย</h3>
-              <p class="text-xs text-slate-500">ติดตามยอดขายและแนวโน้มออเดอร์ของคุณ</p>
-            </div>
-            <div class="flex justify-between items-center flex-wrap gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5">
-              <span class="font-bold text-xs text-slate-900">${formatRangeLabel(startYmd, endYmd)} ${window.state._histLoading ? '<span class="text-amber-600 font-semibold">⏳ กำลังโหลด...</span>' : (window.state._histError ? '<span class="text-red-600 font-semibold">⚠️ โหลดไม่สำเร็จ</span>' : '')}</span>
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <input type="date" onchange="window.state.salesStartDate = this.value; render();" value="${escapeHtmlAttr(startYmd)}" class="border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white" />
-                <span class="text-xs text-slate-500">ถึง</span>
-                <input type="date" onchange="window.state.salesEndDate = this.value; render();" value="${escapeHtmlAttr(endYmd)}" class="border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white" />
+          <!-- 1. เลือกช่วงวันที่ + ปุ่มลัด + ส่งออก -->
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col gap-3">
+            <div class="flex justify-between items-start gap-2 flex-wrap">
+              <div>
+                <h3 class="font-extrabold text-base text-slate-900">📊 สรุปยอดขายร้าน</h3>
+                <p class="text-xs text-slate-500 mt-0.5">
+                  ${formatRangeLabel(startYmd, endYmd)}
+                  ${window.state._histLoading ? ' · <span class="text-amber-600 font-bold">⏳ กำลังโหลด...</span>' : (window.state._histError ? ' · <span class="text-red-600 font-bold">⚠️ โหลดไม่สำเร็จ</span>' : '')}
+                </p>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button type="button" onclick="refreshSalesData()" class="px-2.5 py-1.5 rounded-xl border border-emerald-300 bg-emerald-50 text-[11px] font-bold text-emerald-800">🔄 รีเฟรช</button>
+                <button type="button" onclick="copySalesSummaryText()" class="px-2.5 py-1.5 rounded-xl border border-blue-300 bg-blue-50 text-[11px] font-bold text-blue-800">📋 คัดลอกสรุป</button>
+                <button type="button" onclick="exportSalesCsv()" class="px-2.5 py-1.5 rounded-xl border border-slate-300 bg-slate-50 text-[11px] font-bold text-slate-700">📥 CSV</button>
               </div>
             </div>
+
             <div class="flex gap-1.5 flex-wrap">
-              <button type="button" onclick="setSalesRangePreset('7')" class="px-2.5 py-1 rounded-full border border-slate-300 bg-white text-[11px] font-bold text-slate-700">7 วัน</button>
-              <button type="button" onclick="setSalesRangePreset('30')" class="px-2.5 py-1 rounded-full border border-slate-300 bg-white text-[11px] font-bold text-slate-700">30 วัน (ค่าเริ่มต้น)</button>
-              <button type="button" onclick="setSalesRangePreset('month')" class="px-2.5 py-1 rounded-full border border-slate-300 bg-white text-[11px] font-bold text-slate-700">เดือนนี้</button>
-              <button type="button" onclick="setSalesRangePreset('all')" class="px-2.5 py-1 rounded-full border border-slate-300 bg-white text-[11px] font-bold text-slate-700">ทั้งหมด</button>
-              <button type="button" onclick="refreshSalesData()" class="px-2.5 py-1 rounded-full border border-emerald-300 bg-emerald-50 text-[11px] font-bold text-emerald-800">🔄 รีเฟรชยอด</button>
-              <span class="text-[11px] text-slate-500">${window.state._lastSalesRefreshAt ? `รีเฟรชล่าสุด ${new Date(window.state._lastSalesRefreshAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', second: '2-digit' })} น.` : 'ยังไม่ได้รีเฟรช'}</span>
+              ${presetBtn('today', 'วันนี้')}
+              ${presetBtn('yesterday', 'เมื่อวาน')}
+              ${presetBtn('7', '7 วัน')}
+              ${presetBtn('30', '30 วัน')}
+              ${presetBtn('month', 'เดือนนี้')}
+              ${presetBtn('all', 'ทั้งหมด')}
             </div>
-            <div>
-              <input type="text" data-keep-focus="history-search" oninput="window.state.historySearch = this.value; render();" value="${escapeHtmlAttr(window.state.historySearch || '')}" placeholder="🔍 ค้นหาเลขคิว / โต๊ะ / ชื่อเมนู..." class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs bg-white" />
+
+            <div class="flex items-center gap-1.5 flex-wrap bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+              <span class="text-[11px] font-bold text-slate-500">กำหนดเอง:</span>
+              <input type="date" onchange="window.state.salesStartDate = this.value; render();" value="${escapeHtmlAttr(startYmd)}" class="border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white" />
+              <span class="text-xs text-slate-400">ถึง</span>
+              <input type="date" onchange="window.state.salesEndDate = this.value; render();" value="${escapeHtmlAttr(endYmd)}" class="border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white" />
             </div>
           </div>
 
-          <!-- การ์ดสรุป 4 ช่อง -->
-          <div class="grid grid-cols-2 gap-2.5">
-            <div class="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm flex flex-col justify-between gap-2">
-              <div class="flex justify-between items-center">
-                <span class="text-lg">💰</span>
-                <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-100 text-blue-800">${activeDaysCount} วัน</span>
-              </div>
+          <!-- 2. Hero Summary: ยอดรวม + เงินสด vs QR + โต๊ะ vs กลับบ้าน -->
+          <div class="bg-slate-900 text-white rounded-3xl p-4 shadow-md flex flex-col gap-3">
+            <div class="flex justify-between items-start gap-2">
               <div>
-                <div class="text-xs text-slate-500">ยอดขายรวม</div>
-                <div class="text-xl font-bold text-slate-900">฿${totalRevenue.toLocaleString()}</div>
-                <div class="text-[11px] text-slate-400 mt-0.5">${activeDaysCount} วันที่มีขาย</div>
+                <div class="text-xs text-slate-300 font-semibold">ยอดขายรวมสุทธิ</div>
+                <div class="text-3xl font-extrabold text-emerald-300 tracking-tight mt-0.5">฿${totalRevenue.toLocaleString()}</div>
+              </div>
+              <div class="text-right">
+                <div class="text-sm font-extrabold text-white">${totalOrdersCount.toLocaleString()} บิล</div>
+                <div class="text-[11px] text-slate-300">${totalItemsSold.toLocaleString()} ชาม/ชิ้น · เฉลี่ย ฿${avgPerOrder.toLocaleString()}/บิล</div>
+                ${activeDaysCount > 1 ? `<div class="text-[11px] text-amber-300 font-semibold mt-0.5">เฉลี่ย ฿${avgPerDay.toLocaleString()}/วัน (${activeDaysCount} วัน)</div>` : ''}
               </div>
             </div>
 
-            <div class="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm flex flex-col justify-between gap-2">
-              <div class="flex justify-between items-center">
-                <span class="text-lg">🧾</span>
-                <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">฿${avgPerOrder.toLocaleString()}/ออเดอร์</span>
+            <!-- สัดส่วน เงินสด vs QR -->
+            <div class="grid grid-cols-2 gap-2">
+              <div class="bg-emerald-500/15 border border-emerald-400/30 rounded-2xl p-3">
+                <div class="flex justify-between items-center text-[11px] text-emerald-200 font-bold">
+                  <span>💵 เงินสด</span>
+                  <span>${cashPct}%</span>
+                </div>
+                <div class="text-lg font-extrabold text-emerald-300 mt-0.5">฿${cashTotal.toLocaleString()}</div>
+                <div class="text-[11px] text-emerald-100/80">${cashCount.toLocaleString()} บิล</div>
               </div>
-              <div>
-                <div class="text-xs text-slate-500">จำนวนออเดอร์</div>
-                <div class="text-xl font-bold text-slate-900">${totalOrdersCount.toLocaleString()}</div>
-                <div class="text-[11px] text-slate-400 mt-0.5">เฉลี่ย ฿${avgPerOrder.toLocaleString()} / ออเดอร์</div>
-              </div>
-            </div>
-
-            <div class="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm flex flex-col justify-between gap-2">
-              <div class="flex justify-between items-center">
-                <span class="text-lg">📊</span>
-                <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600">สด ${cashPct}% · QR ${qrPct}%</span>
-              </div>
-              <div>
-                <div class="text-xs text-slate-500">เฉลี่ยต่อวัน</div>
-                <div class="text-xl font-bold text-slate-900">฿${avgPerDay.toLocaleString()}</div>
-                <div class="text-[11px] text-slate-500 mt-0.5">เงินสด ${cashPct}% · QR ${qrPct}%</div>
+              <div class="bg-blue-500/15 border border-blue-400/30 rounded-2xl p-3">
+                <div class="flex justify-between items-center text-[11px] text-blue-200 font-bold">
+                  <span>📲 โอน / QR</span>
+                  <span>${qrPct}%</span>
+                </div>
+                <div class="text-lg font-extrabold text-blue-300 mt-0.5">฿${transferTotal.toLocaleString()}</div>
+                <div class="text-[11px] text-blue-100/80">${transferCount.toLocaleString()} บิล</div>
               </div>
             </div>
 
-            <div class="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm flex flex-col justify-between gap-2">
-              <div class="flex justify-between items-center">
-                <span class="text-lg">🏆</span>
-                <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">สูงสุด</span>
+            ${totalRevenue > 0 ? `
+              <div class="w-full h-2 rounded-full bg-slate-700 overflow-hidden flex">
+                <div style="width:${cashPct}%" class="bg-emerald-400 h-full"></div>
+                <div style="width:${qrPct}%" class="bg-blue-400 h-full"></div>
               </div>
-              <div>
-                <div class="text-xs text-slate-500">วันที่ขายดีที่สุด</div>
-                <div class="text-xl font-bold text-slate-900">${bestDay ? `฿${bestDay.total.toLocaleString()}` : '฿0'}</div>
-                <div class="text-[11px] text-slate-400 mt-0.5">${bestDay ? formatThaiFullDate(bestDay.ymd) : '-'}</div>
+            ` : ''}
+
+            <!-- สัดส่วน ทานที่ร้าน vs กลับบ้าน -->
+            <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-700/70 text-xs">
+              <div class="flex justify-between items-center bg-white/5 rounded-xl px-3 py-2">
+                <span class="text-slate-300">🪑 ทานที่ร้าน</span>
+                <span class="font-bold text-white">฿${dineInTotal.toLocaleString()} <span class="text-[10px] text-slate-400">(${dineInCount})</span></span>
+              </div>
+              <div class="flex justify-between items-center bg-white/5 rounded-xl px-3 py-2">
+                <span class="text-slate-300">🛍️ กลับบ้าน</span>
+                <span class="font-bold text-white">฿${walkinTotal.toLocaleString()} <span class="text-[10px] text-slate-400">(${walkinCount})</span></span>
               </div>
             </div>
           </div>
 
-          <!-- กราฟแท่งเปรียบเทียบยอดขายรายวัน (เงินสด vs QR) พร้อมกล่องรายละเอียดเมื่อกดหรือชี้แท่ง -->
+          <!-- 3. เมนูขายดี (Top Sellers) -->
           <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col gap-2.5">
-            <div class="flex justify-between items-center flex-wrap gap-2">
+            <div class="flex justify-between items-center">
               <div>
-                <h4 class="font-bold text-sm text-slate-900">ยอดขายรายวัน</h4>
-                <div class="text-[11px] text-slate-500">แตะที่แท่งกราฟ (หรือชี้เมาส์) เพื่อดูวันที่ ยอดรวม เงินสด QR จำนวนออเดอร์ และยอดเฉลี่ย</div>
+                <h4 class="font-bold text-sm text-slate-900">🏆 เมนูขายดี (${topItemsAll.length} รายการ)</h4>
+                <div class="text-[11px] text-slate-500">เรียงตามจำนวนชาม/ชิ้นที่ขายได้ในช่วงวันที่เลือก</div>
               </div>
-              <div class="flex items-center gap-3 text-[11px] font-semibold">
-                <span class="inline-flex items-center gap-1 text-emerald-700"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block"></span> เงินสด</span>
-                <span class="inline-flex items-center gap-1 text-blue-700"><span class="w-2.5 h-2.5 rounded-sm bg-blue-500 inline-block"></span> QR Code</span>
-              </div>
+              ${topItemsAll.length > 5 ? `
+                <button type="button" onclick="window.state.salesShowAllItems = !window.state.salesShowAllItems; render();" class="text-xs font-bold text-blue-600 underline">
+                  ${showAllTopItems ? 'แสดง 5 อันดับแรก' : `ดูทั้งหมด (${topItemsAll.length})`}
+                </button>
+              ` : ''}
             </div>
-
-            ${chartDays.length === 0 ? `
-              <div class="text-center py-8 text-slate-400 text-xs">ยังไม่มีข้อมูลยอดขายในช่วงวันที่เลือก</div>
+            ${shownTopItems.length === 0 ? `
+              <div class="text-center py-5 text-slate-400 text-xs">ยังไม่มีรายการขายในช่วงวันที่เลือก</div>
             ` : `
-              <div class="grid grid-cols-[46px_1fr] gap-2 items-stretch">
+              <div class="flex flex-col gap-2">
+                ${shownTopItems.map((it, idx) => {
+                  const pctW = Math.max(8, Math.round((it.qty / maxItemQty) * 100));
+                  const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`;
+                  return `
+                    <div class="flex flex-col gap-1">
+                      <div class="flex justify-between items-center text-xs gap-2">
+                        <span class="font-bold text-slate-800 truncate">${medal} ${escapeHtmlAttr(it.name)}</span>
+                        <span class="shrink-0 font-bold text-slate-900">${it.qty.toLocaleString()} ชิ้น <span class="text-emerald-700 ml-1">฿${it.revenue.toLocaleString()}</span></span>
+                      </div>
+                      <div class="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                        <div style="width:${pctW}%" class="h-full rounded-full ${idx === 0 ? 'bg-amber-400' : idx === 1 ? 'bg-emerald-500' : 'bg-blue-400'}"></div>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `}
+          </div>
+
+          <!-- 4. กราฟยอดขายรายวัน (เงินสด vs QR) -->
+          ${chartDays.length > 1 ? `
+            <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col gap-2.5">
+              <div class="flex justify-between items-center flex-wrap gap-2">
+                <div>
+                  <h4 class="font-bold text-sm text-slate-900">📈 แนวโน้มยอดขายรายวัน</h4>
+                  <div class="text-[11px] text-slate-500">วันที่ขายดีสุด: ${bestDay ? `${formatThaiShortDateOnly(bestDay.ymd)} (฿${bestDay.total.toLocaleString()})` : '-'}</div>
+                </div>
+                <div class="flex items-center gap-3 text-[11px] font-semibold">
+                  <span class="inline-flex items-center gap-1 text-emerald-700"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block"></span> เงินสด</span>
+                  <span class="inline-flex items-center gap-1 text-blue-700"><span class="w-2.5 h-2.5 rounded-sm bg-blue-500 inline-block"></span> QR</span>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-[44px_1fr] gap-2 items-stretch">
                 <div class="flex flex-col justify-between text-[10px] text-slate-400 text-right py-1 pb-6">
                   <span>฿${maxDayTotal.toLocaleString()}</span>
                   <span>฿${Math.round(maxDayTotal * 0.5).toLocaleString()}</span>
                   <span>0</span>
                 </div>
                 <div class="overflow-x-auto pb-1" data-keep-scroll="sales-chart" data-scroll-end="1">
-                  <div style="min-width:${Math.max(280, chartDays.length * 42)}px;" class="h-48 border-l border-b border-slate-200 pt-2.5 px-2 flex items-end justify-around gap-1.5">
+                  <div style="min-width:${Math.max(260, chartDays.length * 42)}px;" class="h-44 border-l border-b border-slate-200 pt-2 px-2 flex items-end justify-around gap-1.5">
                     ${chartDays.map(d => {
-                      const cashH = Math.max(0, Math.round((d.cash / maxDayTotal) * 140));
-                      const qrH = Math.max(0, Math.round((d.transfer / maxDayTotal) * 140));
+                      const cashH = Math.max(0, Math.round((d.cash / maxDayTotal) * 128));
+                      const qrH = Math.max(0, Math.round((d.transfer / maxDayTotal) * 128));
                       const shortLbl = d.ymd.slice(8, 10) + '/' + d.ymd.slice(5, 7);
                       const isSelected = activeChartRow && activeChartRow.ymd === d.ymd;
                       return `
@@ -5967,7 +6047,7 @@
                             ${qrH > 0 ? `<div style="height:${qrH}px;" class="bg-blue-500"></div>` : ''}
                             ${cashH > 0 ? `<div style="height:${cashH}px;" class="bg-emerald-500"></div>` : ''}
                           </div>
-                          <div class="text-[10px] ${isSelected ? 'text-blue-700 font-bold' : 'text-slate-500'} mt-1.5 whitespace-nowrap">${shortLbl}</div>
+                          <div class="text-[10px] ${isSelected ? 'text-blue-700 font-bold' : 'text-slate-500'} mt-1 whitespace-nowrap">${shortLbl}</div>
                         </button>
                       `;
                     }).join('')}
@@ -5976,46 +6056,111 @@
               </div>
 
               ${activeChartRow ? `
-                <div class="bg-slate-50 border border-slate-300 rounded-2xl p-3.5 flex flex-col gap-1.5 shadow-sm">
-                  <div class="flex justify-between items-center border-b border-slate-200 pb-1.5">
-                    <span class="font-bold text-sm text-slate-900">${formatThaiShortDateOnly(activeChartRow.ymd)}</span>
-                    <button type="button" onclick="openDayOrders('${activeChartRow.ymd}')" class="bg-blue-100 text-blue-800 font-bold rounded-lg px-2.5 py-1 text-[11px]">
-                      ดูออเดอร์ของวันนี้ (${activeChartRow.orders}) →
-                    </button>
+                <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 flex justify-between items-center flex-wrap gap-2 text-xs">
+                  <div>
+                    <span class="font-bold text-slate-900">${formatThaiDayLabel(activeChartRow.ymd)}</span>
+                    <span class="text-slate-500 ml-1">(${activeChartRow.orders} บิล · เฉลี่ย ฿${activeChartAvg})</span>
+                    <div class="text-[11px] mt-0.5">
+                      รวม <b class="text-slate-900">฿${activeChartRow.total.toLocaleString()}</b> · สด <b class="text-emerald-700">฿${activeChartRow.cash.toLocaleString()}</b> · QR <b class="text-blue-700">฿${activeChartRow.transfer.toLocaleString()}</b>
+                    </div>
                   </div>
-                  <div class="flex justify-between items-center text-xs">
-                    <span class="text-slate-500">ยอดรวม</span>
-                    <span class="font-bold text-sm text-slate-900">฿${activeChartRow.total.toLocaleString()}</span>
-                  </div>
-                  <div class="flex justify-between items-center text-xs">
-                    <span class="text-emerald-600 font-semibold">เงินสด</span>
-                    <span class="font-bold text-emerald-600">฿${activeChartRow.cash.toLocaleString()}</span>
-                  </div>
-                  <div class="flex justify-between items-center text-xs">
-                    <span class="text-blue-600 font-semibold">QR Code</span>
-                    <span class="font-bold text-blue-600">฿${activeChartRow.transfer.toLocaleString()}</span>
-                  </div>
-                  <div class="flex justify-between items-center text-xs">
-                    <span class="text-slate-500">ออเดอร์</span>
-                    <span class="font-bold text-slate-900">${activeChartRow.orders.toLocaleString()} รายการ</span>
-                  </div>
-                  <div class="flex justify-between items-center text-xs">
-                    <span class="text-slate-500">เฉลี่ย</span>
-                    <span class="font-bold text-slate-900">฿${activeChartAvg.toLocaleString()}</span>
-                  </div>
+                  <button type="button" onclick="openDayOrders('${activeChartRow.ymd}')" class="bg-blue-100 text-blue-800 font-bold rounded-lg px-2.5 py-1.5 text-[11px]">ดูบิลวันนี้ ↓</button>
                 </div>
               ` : ''}
-            `}
+            </div>
+          ` : ''}
+
+          <!-- 5. ช่วงเวลาขายดี (Peak Hours) -->
+          ${peakHours.length > 0 ? `
+            <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col gap-2.5">
+              <div class="flex justify-between items-center flex-wrap gap-1">
+                <h4 class="font-bold text-sm text-slate-900">⏰ ช่วงเวลาขายดี</h4>
+                ${topHour ? `<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold">พีคสุด ${String(topHour.hour).padStart(2, '0')}:00 น. (฿${topHour.total.toLocaleString()})</span>` : ''}
+              </div>
+              <div class="flex flex-col gap-1.5">
+                ${peakHours.map(h => {
+                  const pct = Math.max(6, Math.round((h.total / maxHourTotal) * 100));
+                  const isTop = topHour && topHour.hour === h.hour;
+                  return `
+                    <div class="grid grid-cols-[54px_1fr_92px] items-center gap-2 text-xs">
+                      <span class="font-bold ${isTop ? 'text-red-700' : 'text-slate-600'}">${String(h.hour).padStart(2, '0')}:00 น.</span>
+                      <div class="h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                        <div style="width:${pct}%" class="h-full rounded-full ${isTop ? 'bg-red-500' : 'bg-slate-400'}"></div>
+                      </div>
+                      <span class="text-right font-bold text-[11px] ${isTop ? 'text-red-700' : 'text-slate-700'}">฿${h.total.toLocaleString()} <span class="text-slate-400 font-normal">(${h.orders})</span></span>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          <!-- 6. ค้นหา & กรองบิล (ใช้งานได้จริง) -->
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col gap-2.5">
+            <h4 class="font-bold text-sm text-slate-900">🔍 ค้นหา / กรองประวัติบิล</h4>
+            <input type="text" data-keep-focus="history-search" oninput="window.state.historySearch = this.value; window.state.historyLimit = 30; render();" value="${escapeHtmlAttr(window.state.historySearch || '')}" placeholder="พิมพ์เลขคิว (#104), โต๊ะ (โต๊ะ 3), ชื่อเมนู..." class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs bg-white" />
+            <div class="flex gap-1.5 flex-wrap">
+              ${[
+                ['all', 'ทั้งหมด'],
+                ['cash', '💵 เงินสด'],
+                ['transfer', '📲 โอน/QR'],
+                ['dinein', '🪑 โต๊ะ'],
+                ['walkin', '🛍️ กลับบ้าน']
+              ].map(([k, lbl]) => `
+                <button type="button" onclick="window.state.salesPayFilter='${k}'; window.state.historyLimit = 30; render();" class="px-2.5 py-1 rounded-full text-[11px] font-bold border ${payFilter === k ? 'bg-blue-600 text-white border-blue-600' : 'bg-slate-50 text-slate-600 border-slate-200'}">
+                  ${lbl}
+                </button>
+              `).join('')}
+            </div>
+
+            ${hasBillFilter ? `
+              <div class="pt-2 border-t border-slate-100 flex flex-col gap-2">
+                <div class="flex justify-between items-center text-xs">
+                  <span class="font-bold text-slate-700">พบ ${filteredPaidOrders.length.toLocaleString()} บิล</span>
+                  <span class="font-extrabold text-emerald-700">รวม ฿${filteredBillsSum.toLocaleString()}</span>
+                </div>
+                ${shownFilteredBills.length === 0 ? `
+                  <div class="text-center py-4 text-slate-400 text-xs">ไม่พบบิลที่ตรงกับเงื่อนไข</div>
+                ` : shownFilteredBills.map(([oKey, ord]) => {
+                  const tStr = (ord.paidAt || ord.createdAt) ? new Date(ord.paidAt || ord.createdAt).toLocaleString('th-TH', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+                  return `
+                    <div onclick="openHistoryModal('${oKey}')" class="cursor-pointer p-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl flex justify-between items-start gap-2 text-xs">
+                      <div class="flex-1 min-w-0">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                          <span class="font-bold text-slate-900">${escapeHtmlAttr(ord.queue || '')}</span>
+                          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${ord.isWalkin ? 'bg-purple-100 text-purple-800' : 'bg-emerald-100 text-emerald-800'}">
+                            ${ord.isWalkin ? `🛍️ ${escapeHtmlAttr(ord.customerLabel || 'กลับบ้าน')}` : `🪑 โต๊ะ ${ord.tableId}`}
+                          </span>
+                          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${ord.paymentMethod === 'transfer' ? 'bg-blue-100 text-blue-800' : 'bg-slate-200 text-slate-700'}">
+                            ${ord.paymentMethod === 'transfer' ? 'QR' : 'สด'}
+                          </span>
+                          <span class="text-[10px] text-slate-400">${tStr}</span>
+                        </div>
+                        <div class="text-slate-600 mt-1 truncate">
+                          ${(ord.items || []).map(it => `${escapeHtmlAttr(it.name)} x${it.qty}`).join(' · ')}
+                        </div>
+                      </div>
+                      <div class="text-right shrink-0">
+                        <div class="font-extrabold text-emerald-700">฿${Number(ord.totalAmount || 0).toLocaleString()}</div>
+                        <div class="text-[10px] text-blue-600 underline">ดูบิล</div>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+                ${filteredPaidOrders.length > shownFilteredBills.length ? `
+                  <button type="button" onclick="showMoreHistory()" class="w-full py-2 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs">ดูเพิ่มอีก (${filteredPaidOrders.length - shownFilteredBills.length} บิล)</button>
+                ` : ''}
+              </div>
+            ` : ''}
           </div>
 
-          <!-- ตารางสรุปรายการแยกตามวัน + กดดูรายละเอียดออเดอร์ของวันนั้น + เปอร์เซ็นต์เทียบวันก่อนหน้า + แถบรวมทั้งหมด -->
+          <!-- 7. สรุปรายการแยกตามวัน (แตะกางดูบิลของวันนั้นได้) -->
           <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-            <div class="px-4 py-3.5 border-b border-slate-200 flex justify-between items-center">
+            <div class="px-4 py-3 border-b border-slate-200 flex justify-between items-center">
               <div>
-                <h4 class="font-bold text-sm text-slate-900">สรุปรายการแยกตามวัน</h4>
-                <div class="text-[11px] text-slate-500">กดที่แถววันเพื่อดูว่าวันนั้นมีกี่ออเดอร์และมีรายการอะไรบ้าง</div>
+                <h4 class="font-bold text-sm text-slate-900">📅 สรุปแยกตามวัน (แตะดูบิลรายวัน)</h4>
+                <div class="text-[11px] text-slate-500">${sortedDaysDesc.length} วันที่มีการขาย</div>
               </div>
-              <span class="text-[11px] text-slate-500">${sortedDaysDesc.length} วัน</span>
             </div>
 
             ${sortedDaysDesc.length === 0 ? `
@@ -6023,124 +6168,120 @@
             ` : `
               <div class="flex flex-col">
                 ${sortedDaysDesc.map(row => {
-                  let pctBadge = `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-500">-</span>`;
+                  let pctBadge = '';
                   if (typeof row.diffPct === 'number' && !Number.isNaN(row.diffPct)) {
-                    const absPct = Math.abs(row.diffPct).toFixed(1);
+                    const absPct = Math.abs(row.diffPct).toFixed(0);
                     pctBadge = row.diffPct >= 0
-                      ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">▲ ${absPct}%</span>`
-                      : `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-100 text-red-700">▼ ${absPct}%</span>`;
+                      ? `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">▲ ${absPct}%</span>`
+                      : `<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700">▼ ${absPct}%</span>`;
                   }
-                  const isExpanded = selectedDetailYmd === row.ymd;
+                  const isExpanded = selectedDetailYmd === row.ymd || (sortedDaysDesc.length === 1 && selectedDetailYmd !== '__closed__');
                   return `
                     <div id="day-row-${row.ymd}" class="border-b border-slate-100 ${isExpanded ? 'bg-slate-50' : 'bg-white'}">
-                      <div onclick="window.state.selectedDetailYmd = (window.state.selectedDetailYmd === '${row.ymd}' ? '' : '${row.ymd}'); render();" class="cursor-pointer px-4 py-3 flex justify-between items-center gap-2.5">
-                        <div class="flex flex-col gap-1">
-                          <div class="flex items-center gap-2 flex-wrap">
+                      <div onclick="window.state.selectedDetailYmd = (${isExpanded} ? '__closed__' : '${row.ymd}'); render();" class="cursor-pointer px-4 py-3 flex justify-between items-center gap-2">
+                        <div class="flex flex-col gap-0.5">
+                          <div class="flex items-center gap-1.5 flex-wrap">
                             <span class="font-bold text-sm text-slate-900">${formatThaiDayLabel(row.ymd)}</span>
-                            <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600">${row.orders} ออเดอร์ ${isExpanded ? '▾' : '›'}</span>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">${row.orders} บิล ${isExpanded ? '▾' : '›'}</span>
                           </div>
                           <div class="text-xs text-slate-600 flex gap-2.5 flex-wrap">
-                            <span>เงินสด <b class="text-emerald-700">฿${row.cash.toLocaleString()}</b></span>
+                            <span>สด <b class="text-emerald-700">฿${row.cash.toLocaleString()}</b></span>
                             <span>QR <b class="text-blue-700">฿${row.transfer.toLocaleString()}</b></span>
                           </div>
                         </div>
-                        <div class="text-right flex flex-col items-end gap-1">
-                          <span class="font-bold text-base text-slate-900">฿${row.total.toLocaleString()}</span>
+                        <div class="text-right flex flex-col items-end gap-0.5">
+                          <span class="font-extrabold text-base text-slate-900">฿${row.total.toLocaleString()}</span>
                           ${pctBadge}
                         </div>
                       </div>
 
                       ${isExpanded ? `
-                        <div class="px-4 pb-3.5 flex flex-col gap-2">
-                          <div class="bg-white border border-slate-300 rounded-xl p-3 flex flex-col gap-2">
-                            <div class="flex justify-between items-center border-b border-slate-100 pb-1.5">
-                              <span class="font-bold text-xs text-slate-900">📋 ออเดอร์ทั้งหมดของวันที่ ${formatThaiDayLabel(row.ymd)} (${row.orders} ออเดอร์)</span>
-                              <button type="button" onclick="window.state.selectedDetailYmd = ''; render();" class="text-[11px] text-slate-500 underline">ซ่อน</button>
-                            </div>
-                            ${row.orderEntries.map(([oKey, ord]) => `
-                              <div onclick="openHistoryModal('${oKey}')" class="cursor-pointer p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex justify-between items-start gap-2 text-xs">
-                                <div class="flex-1">
+                        <div class="px-3.5 pb-3.5 flex flex-col gap-1.5">
+                          ${row.orderEntries.map(([oKey, ord]) => {
+                            const timeOnly = (ord.paidAt || ord.createdAt) ? new Date(ord.paidAt || ord.createdAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) : '';
+                            return `
+                              <div onclick="openHistoryModal('${oKey}')" class="cursor-pointer p-2.5 bg-white border border-slate-200 rounded-xl flex justify-between items-start gap-2 text-xs">
+                                <div class="flex-1 min-w-0">
                                   <div class="flex items-center gap-1.5 flex-wrap">
-                                    <span class="font-bold text-slate-900">${escapeHtmlAttr(ord.queue)}</span>
+                                    <span class="font-bold text-slate-900">${escapeHtmlAttr(ord.queue || '')}</span>
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${ord.isWalkin ? 'bg-purple-100 text-purple-800' : 'bg-emerald-100 text-emerald-800'}">
-                                      ${ord.isWalkin ? `🛍️ ${ord.customerLabel || 'กลับบ้าน'}` : `🪑 โต๊ะ ${ord.tableId}`}
+                                      ${ord.isWalkin ? `🛍️ ${escapeHtmlAttr(ord.customerLabel || 'กลับบ้าน')}` : `🪑 โต๊ะ ${ord.tableId}`}
                                     </span>
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${ord.paymentMethod === 'transfer' ? 'bg-blue-100 text-blue-800' : 'bg-slate-200 text-slate-700'}">
-                                      ${ord.paymentMethod === 'transfer' ? 'QR' : 'เงินสด'}
+                                      ${ord.paymentMethod === 'transfer' ? 'QR' : 'สด'}
                                     </span>
+                                    ${timeOnly ? `<span class="text-[10px] text-slate-400">${timeOnly} น.</span>` : ''}
                                   </div>
                                   <div class="text-slate-600 mt-1">
-                                    ${(ord.items || []).map(it => `• ${escapeHtmlAttr(it.name)} x${it.qty}${it.detail ? ` (${escapeHtmlAttr(it.detail)})` : ''}`).join('<br>')}
+                                    ${(ord.items || []).map(it => `• ${escapeHtmlAttr(it.name)} x${it.qty}${it.detail ? ` <span class="text-slate-400">(${escapeHtmlAttr(it.detail)})</span>` : ''}`).join('<br>')}
                                   </div>
                                 </div>
                                 <div class="text-right shrink-0">
-                                  <div class="font-bold text-emerald-600">฿${Number(ord.totalAmount || 0).toLocaleString()}</div>
-                                  <div class="text-[10px] text-blue-600 underline">รายละเอียด</div>
+                                  <div class="font-extrabold text-emerald-700">฿${Number(ord.totalAmount || 0).toLocaleString()}</div>
+                                  <div class="text-[10px] text-blue-600 underline">ดูบิล</div>
                                 </div>
                               </div>
-                            `).join('')}
-                          </div>
+                            `;
+                          }).join('')}
                         </div>
                       ` : ''}
                     </div>
                   `;
                 }).join('')}
-
-                <!-- แถบรวมทั้งหมด -->
-                <div class="px-4 py-3.5 bg-slate-50 border-t-2 border-slate-300 flex justify-between items-center gap-2.5">
-                  <div class="flex flex-col gap-1">
-                    <div class="flex items-center gap-2 flex-wrap">
-                      <span class="font-bold text-sm text-slate-900">รวมทั้งหมด</span>
-                      <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-600 text-white">${totalOrdersCount.toLocaleString()} ออเดอร์</span>
-                    </div>
-                    <div class="text-xs text-slate-700 flex gap-2.5 flex-wrap">
-                      <span>เงินสด <b class="text-emerald-700">฿${cashTotal.toLocaleString()}</b></span>
-                      <span>QR <b class="text-blue-700">฿${transferTotal.toLocaleString()}</b></span>
-                    </div>
-                  </div>
-                  <div class="text-right">
-                    <div class="text-[11px] text-slate-500">ยอดรวมสุทธิ</div>
-                    <div class="font-bold text-lg text-emerald-600">฿${totalRevenue.toLocaleString()}</div>
-                  </div>
-                </div>
               </div>
             `}
-          </div>
-
-          <!-- ยอดขาย 30 วันย้อนหลัง + ยอดรวมด้านล่าง -->
-          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-col gap-3">
-            <div class="flex justify-between items-center flex-wrap gap-1.5">
-              <div>
-                <h4 class="font-bold text-sm text-slate-900">📅 ยอดขาย 30 วันย้อนหลัง</h4>
-                <div class="text-[11px] text-slate-500">ช่วงวันที่ ${formatThaiShortDateOnly(cutoff30Ymd)} – ${formatThaiShortDateOnly(todayYmd)} (${last30PaidOrders.length.toLocaleString()} บิล)</div>
-              </div>
-              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">30 วันย้อนหลัง</span>
-            </div>
-
-            <div class="grid grid-cols-2 gap-2.5">
-              <div class="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
-                <div class="text-[11px] font-bold text-emerald-700">💵 เงินสด (30 วัน)</div>
-                <div class="text-base font-bold text-emerald-800 mt-0.5">฿${last30Cash.toLocaleString()}</div>
-              </div>
-              <div class="rounded-xl border border-blue-200 bg-blue-50/70 p-3">
-                <div class="text-[11px] font-bold text-blue-700">📲 QR Code (30 วัน)</div>
-                <div class="text-base font-bold text-blue-800 mt-0.5">฿${last30Qr.toLocaleString()}</div>
-              </div>
-            </div>
-
-            <div class="rounded-2xl bg-slate-900 text-white p-3.5 flex justify-between items-center gap-3">
-              <div>
-                <div class="text-xs font-bold text-slate-200">ยอดรวม</div>
-                <div class="text-[11px] text-slate-400">รวมยอดขาย 30 วันย้อนหลัง (${last30PaidOrders.length.toLocaleString()} บิล)</div>
-              </div>
-              <div class="text-right">
-                <div class="text-xl font-bold text-emerald-300">฿${last30Total.toLocaleString()}</div>
-              </div>
-            </div>
           </div>
         </div>
       `;
     }
+
+    window.copySalesSummaryText = async function() {
+      const r = window._lastSalesReport;
+      if (!r) return;
+      const top3 = (r.topItemsAll || []).slice(0, 5).map((it, i) => `  ${i + 1}. ${it.name} x${it.qty} (฿${it.revenue.toLocaleString()})`).join('\n');
+      const text = [
+        `📊 สรุปยอดขาย นำชัย ก๋วยเตี๋ยวเรือ`,
+        `📅 ช่วง: ${r.rangeLabel}`,
+        `💰 ยอดรวมสุทธิ: ฿${r.totalRevenue.toLocaleString()} (${r.totalOrdersCount} บิล / ${r.totalItemsSold} ชาม)`,
+        `💵 เงินสด: ฿${r.cashTotal.toLocaleString()} (${r.cashCount} บิล)`,
+        `📲 โอน/QR: ฿${r.transferTotal.toLocaleString()} (${r.transferCount} บิล)`,
+        `🪑 ทานที่ร้าน: ฿${r.dineInTotal.toLocaleString()} (${r.dineInCount} บิล) | 🛍️ กลับบ้าน: ฿${r.walkinTotal.toLocaleString()} (${r.walkinCount} บิล)`,
+        top3 ? `🏆 เมนูขายดี:\n${top3}` : ''
+      ].filter(Boolean).join('\n');
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast('✅ คัดลอกสรุปยอดขายแล้ว วางส่งเข้า LINE ได้เลย!', 2600, 'success');
+      } catch (e) {
+        await showMessage(text, 'สรุปยอดขาย (คัดลอกข้อความด้านล่าง)');
+      }
+    };
+
+    window.exportSalesCsv = function() {
+      const r = window._lastSalesReport;
+      if (!r || !r.orders || r.orders.length === 0) return showMessage('ไม่มีข้อมูลบิลสำหรับส่งออกในช่วงวันที่เลือก');
+      const esc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+      const header = ['วันที่', 'เวลา', 'คิว', 'ประเภท/โต๊ะ', 'วิธีชำระ', 'รายการอาหาร', 'ยอดรวม(บาท)'];
+      const rows = r.orders.map(([_, o]) => {
+        const dt = new Date(o.paidAt || o.createdAt || Date.now());
+        const dStr = dt.toLocaleDateString('th-TH');
+        const tStr = dt.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+        const target = o.isWalkin ? (o.customerLabel || 'กลับบ้าน') : `โต๊ะ ${o.tableId}`;
+        const pay = o.paymentMethod === 'transfer' ? 'QR/โอน' : 'เงินสด';
+        const itemsStr = (o.items || []).map(it => `${it.name} x${it.qty}`).join(' | ');
+        return [dStr, tStr, o.queue || '', target, pay, itemsStr, Number(o.totalAmount) || 0].map(esc).join(',');
+      });
+      const csv = '\uFEFF' + [header.map(esc).join(','), ...rows].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `sales_${r.startYmd || 'all'}_${r.endYmd || 'all'}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast('📥 ดาวน์โหลดไฟล์ CSV เรียบร้อยแล้ว', 2400, 'success');
+    };
 
     window.selectChartDay = function(ymd) {
       if (window.state.selectedChartYmd === ymd) return;
@@ -6159,7 +6300,7 @@
     };
 
     window.showMoreHistory = function() {
-      window.state.historyLimit = (Number(window.state.historyLimit) || 50) + 50;
+      window.state.historyLimit = (Number(window.state.historyLimit) || 30) + 50;
       render();
     };
 
@@ -6168,8 +6309,15 @@
       const ymd = (d) => localYmdOf(d);
       window.state.selectedChartYmd = '';
       window.state.selectedDetailYmd = '';
-      window.state.historyLimit = 50;
-      if (kind === '7') {
+      window.state.historyLimit = 30;
+      if (kind === 'today') {
+        window.state.salesStartDate = ymd(today);
+        window.state.salesEndDate = ymd(today);
+      } else if (kind === 'yesterday') {
+        const y = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1, 12);
+        window.state.salesStartDate = ymd(y);
+        window.state.salesEndDate = ymd(y);
+      } else if (kind === '7') {
         window.state.salesStartDate = ymd(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6, 12));
         window.state.salesEndDate = ymd(today);
       } else if (kind === '30') {
