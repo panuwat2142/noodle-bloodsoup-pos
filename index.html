@@ -989,7 +989,7 @@
       selectedDetailYmd: '',
       historyLimit: 50,
       historySearch: '',
-      soundEnabled: false,
+      soundEnabled: true,
       offlineMode: false,
       tableCount: 16,
       categories: [...DEFAULT_CATEGORIES],
@@ -2043,17 +2043,25 @@
         }
       } catch (e) {}
     }
+    let audioCtx = null;
+    function unlockAudioContext() {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      } catch (e) {}
+    }
+
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && window.state.route === 'staff' && window.state.staffUser) {
         requestWakeLock();
+        if (window.state.soundEnabled) unlockAudioContext();
       }
     });
 
-    let audioCtx = null;
     window.playUrgentAlarm = function() {
       try {
         if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        if (audioCtx.state === 'suspended') audioCtx.resume();
+        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
         const now = audioCtx.currentTime;
         const playTone = (freq, startOffset, duration, type = 'sawtooth') => {
           const osc = audioCtx.createOscillator();
@@ -2077,7 +2085,7 @@
     window.playCheckoutSuccessSound = function() {
       try {
         if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        if (audioCtx.state === 'suspended') audioCtx.resume();
+        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
         const now = audioCtx.currentTime;
         const playTone = (freq, startOffset, duration, type = 'triangle', peakGain = 0.9) => {
           const osc = audioCtx.createOscillator();
@@ -2102,17 +2110,22 @@
 
     window.enableAndTestSound = function() {
       window.state.soundEnabled = true;
+      unlockAudioContext();
       requestWakeLock();
       window.playUrgentAlarm();
+      if (typeof showToast === 'function') showToast('🔊 เสียงแจ้งเตือนเปิดอยู่ (ทดสอบเสียงแล้ว)');
       render();
     };
 
-    document.addEventListener('click', () => {
+    const handleFirstStaffGesture = () => {
       if (window.state.route === 'staff' && window.state.staffUser) {
         if (!window.state.soundEnabled) window.state.soundEnabled = true;
-        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+        unlockAudioContext();
         requestWakeLock();
       }
+    };
+    ['pointerdown', 'touchstart', 'click', 'keydown'].forEach(ev => {
+      document.addEventListener(ev, handleFirstStaffGesture, { passive: true });
     });
 
     setInterval(() => {
